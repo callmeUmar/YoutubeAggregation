@@ -1,0 +1,42 @@
+{
+  "kind": "youtube#commentThreadListResponse",
+  "etag": "tp",
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 100
+  },
+  "items": [
+    {
+      "kind": "youtube#commentThread",
+      "etag": "t-UgxMar1",
+      "id": "UgxMar1",
+      "snippet": {
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "videoId": "vidMar2026a",
+        "topLevelComment": {
+          "kind": "youtube#comment",
+          "etag": "c-UgxMar1",
+          "id": "UgxMar1",
+          "snippet": {
+            "channelId": "UCabcdefghijklmnopqrstuv",
+            "videoId": "vidMar2026a",
+            "textDisplay": "Great tutorial, thanks",
+            "textOriginal": "Great tutorial, thanks",
+            "authorDisplayName": "@viewer",
+            "authorChannelId": {
+              "value": "UCviewer000000000000000x"
+            },
+            "canRate": true,
+            "viewerRating": "none",
+            "likeCount": 7,
+            "publishedAt": "2026-03-21T09:00:00Z",
+            "updatedAt": "2026-03-21T09:00:00Z"
+          }
+        },
+        "canReply": true,
+        "totalReplyCount": 0,
+        "isPublic": true
+      }
+    }
+  ]
+}

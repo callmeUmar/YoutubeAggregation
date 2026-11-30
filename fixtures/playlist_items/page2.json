@@ -1,0 +1,30 @@
+{
+  "kind": "youtube#playlistItemListResponse",
+  "etag": "p2",
+  "nextPageToken": "PAGE3",
+  "prevPageToken": "PAGE1",
+  "pageInfo": {
+    "totalResults": 7,
+    "resultsPerPage": 50
+  },
+  "items": [
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "pl3",
+      "id": "PLI3",
+      "contentDetails": {
+        "videoId": "vidDec2025a",
+        "videoPublishedAt": "2025-12-10T15:00:00Z"
+      }
+    },
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "pl4",
+      "id": "PLI4",
+      "contentDetails": {
+        "videoId": "vidNov2025a",
+        "videoPublishedAt": "2025-11-01T15:00:00Z"
+      }
+    }
+  ]
+}

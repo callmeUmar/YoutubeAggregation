@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": 403,
+    "message": "Rate limit exceeded.",
+    "errors": [
+      {
+        "message": "Rate limit exceeded.",
+        "domain": "usageLimits",
+        "reason": "rateLimitExceeded"
+      }
+    ]
+  }
+}

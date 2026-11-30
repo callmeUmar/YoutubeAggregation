@@ -1,0 +1,151 @@
+{
+  "kind": "youtube#commentThreadListResponse",
+  "etag": "tp",
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 100
+  },
+  "items": [
+    {
+      "kind": "youtube#commentThread",
+      "etag": "t-UgxFeb1",
+      "id": "UgxFeb1",
+      "snippet": {
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "videoId": "vidFeb2026a",
+        "topLevelComment": {
+          "kind": "youtube#comment",
+          "etag": "c-UgxFeb1",
+          "id": "UgxFeb1",
+          "snippet": {
+            "channelId": "UCabcdefghijklmnopqrstuv",
+            "videoId": "vidFeb2026a",
+            "textDisplay": "Best video of the year, great editing",
+            "textOriginal": "Best video of the year, great editing",
+            "authorDisplayName": "@viewer",
+            "authorChannelId": {
+              "value": "UCviewer000000000000000x"
+            },
+            "canRate": true,
+            "viewerRating": "none",
+            "likeCount": 42,
+            "publishedAt": "2026-02-20T10:00:00Z",
+            "updatedAt": "2026-02-20T10:00:00Z"
+          }
+        },
+        "canReply": true,
+        "totalReplyCount": 7,
+        "isPublic": true
+      },
+      "replies": {
+        "comments": [
+          {
+            "kind": "youtube#comment",
+            "etag": "c-UgxFeb1.r1",
+            "id": "UgxFeb1.r1",
+            "snippet": {
+              "channelId": "UCabcdefghijklmnopqrstuv",
+              "videoId": "vidFeb2026a",
+              "textDisplay": "Reply 1",
+              "textOriginal": "Reply 1",
+              "authorDisplayName": "@viewer",
+              "authorChannelId": {
+                "value": "UCviewer000000000000000x"
+              },
+              "canRate": true,
+              "viewerRating": "none",
+              "likeCount": 1,
+              "publishedAt": "2026-02-21T01:00:00Z",
+              "updatedAt": "2026-02-21T01:00:00Z",
+              "parentId": "UgxFeb1"
+            }
+          },
+          {
+            "kind": "youtube#comment",
+            "etag": "c-UgxFeb1.r2",
+            "id": "UgxFeb1.r2",
+            "snippet": {
+              "channelId": "UCabcdefghijklmnopqrstuv",
+              "videoId": "vidFeb2026a",
+              "textDisplay": "Reply 2",
+              "textOriginal": "Reply 2",
+              "authorDisplayName": "@viewer",
+              "authorChannelId": {
+                "value": "UCviewer000000000000000x"
+              },
+              "canRate": true,
+              "viewerRating": "none",
+              "likeCount": 2,
+              "publishedAt": "2026-02-21T02:00:00Z",
+              "updatedAt": "2026-02-21T02:00:00Z",
+              "parentId": "UgxFeb1"
+            }
+          },
+          {
+            "kind": "youtube#comment",
+            "etag": "c-UgxFeb1.r3",
+            "id": "UgxFeb1.r3",
+            "snippet": {
+              "channelId": "UCabcdefghijklmnopqrstuv",
+              "videoId": "vidFeb2026a",
+              "textDisplay": "Reply 3",
+              "textOriginal": "Reply 3",
+              "authorDisplayName": "@viewer",
+              "authorChannelId": {
+                "value": "UCviewer000000000000000x"
+              },
+              "canRate": true,
+              "viewerRating": "none",
+              "likeCount": 3,
+              "publishedAt": "2026-02-21T03:00:00Z",
+              "updatedAt": "2026-02-21T03:00:00Z",
+              "parentId": "UgxFeb1"
+            }
+          },
+          {
+            "kind": "youtube#comment",
+            "etag": "c-UgxFeb1.r4",
+            "id": "UgxFeb1.r4",
+            "snippet": {
+              "channelId": "UCabcdefghijklmnopqrstuv",
+              "videoId": "vidFeb2026a",
+              "textDisplay": "Reply 4",
+              "textOriginal": "Reply 4",
+              "authorDisplayName": "@viewer",
+              "authorChannelId": {
+                "value": "UCviewer000000000000000x"
+              },
+              "canRate": true,
+              "viewerRating": "none",
+              "likeCount": 4,
+              "publishedAt": "2026-02-21T04:00:00Z",
+              "updatedAt": "2026-02-21T04:00:00Z",
+              "parentId": "UgxFeb1"
+            }
+          },
+          {
+            "kind": "youtube#comment",
+            "etag": "c-UgxFeb1.r5",
+            "id": "UgxFeb1.r5",
+            "snippet": {
+              "channelId": "UCabcdefghijklmnopqrstuv",
+              "videoId": "vidFeb2026a",
+              "textDisplay": "Reply 5",
+              "textOriginal": "Reply 5",
+              "authorDisplayName": "@viewer",
+              "authorChannelId": {
+                "value": "UCviewer000000000000000x"
+              },
+              "canRate": true,
+              "viewerRating": "none",
+              "likeCount": 5,
+              "publishedAt": "2026-02-21T05:00:00Z",
+              "updatedAt": "2026-02-21T05:00:00Z",
+              "parentId": "UgxFeb1"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
