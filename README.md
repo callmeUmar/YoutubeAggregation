@@ -161,7 +161,7 @@ It prints the collection report as JSON.
 |---------------|-----------------|-------|
 | `channels`    | `id` (`UC…`)    | `handle` (lowercase, no `@`), `uploads_playlist_id`, `last_refreshed_at` and `synced_from` (for the 24-hour refresh rule) |
 | `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at` |
-| `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `like_count`, **`published_at`** |
+| `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `author_name` (YouTube display name; NULL for comments stored before it existed), `like_count`, **`published_at`** |
 | `analyses`    | `key`           | Deterministic hash of channel + both periods; the periods themselves, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100, `step`, `error_code`, `error_message`, `result_json`, `updated_at` |
 | `quota_usage` | `day`           | Units spent per Pacific-time quota day |
 
@@ -176,3 +176,38 @@ Design notes:
   The same schema therefore runs on SQLite (dev) and Postgres.
 - Foreign keys are enforced on SQLite too (`PRAGMA foreign_keys=ON`).
 # YoutubeAggregation
+
+## Database migrations
+
+The schema is managed by [Alembic](https://alembic.sqlalchemy.org/), with
+hand-written migrations in `backend/db/migrations/versions/`. The app and
+`python -m backend.youtube` run `upgrade head` on startup, so a new or already
+versioned database needs no manual step.
+
+```bash
+alembic current        # the database's revision
+alembic upgrade head   # apply pending migrations
+```
+
+The CLI uses `DATABASE_URL` (environment first, then `.env`), the same as the
+app. To target another file, set it for the command:
+`DATABASE_URL=sqlite:///path/to/copy.db alembic current`.
+
+**Databases created before migrations existed** (by Stage 1 or Stage 2 code)
+have tables but no `alembic_version` table. The app refuses to start on them
+rather than guess their schema. Upgrade one once by hand:
+
+```bash
+cp data/app.db data/app.db.bak     # with the app stopped; check app.db-wal is empty
+alembic stamp 0001_baseline        # record "this is the baseline schema"; changes no tables
+alembic upgrade head               # adds channels.synced_from (if missing) and comments.author_name
+```
+
+Both added columns are nullable. Existing rows are kept, and comments get an
+author the next time their video's comments are re-fetched.
+
+Writing a migration: never use `batch_alter_table` on a table that others
+reference with `ON DELETE CASCADE` while foreign keys are on (see the note in
+`backend/db/migrations/env.py`). Wrap constraint names that are already final
+in `op.f()`. `tests/test_migrations.py` checks that migrations and models
+produce the same schema.
