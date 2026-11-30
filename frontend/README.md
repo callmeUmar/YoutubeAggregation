@@ -83,13 +83,13 @@ src/
   dashboard/    Feature UI: form, status views, summary, charts, keywords, evidence
   styles/       Design tokens (light + dark) and base styles
 docs/
-  api-contract.md   Proposed backend contract and open questions
+  api-contract.md   Backend API contract (v1) and what is still open
 ```
 
 ## Connecting the real backend (later)
 
-1. Agree the schema in [`docs/api-contract.md`](docs/api-contract.md) with the backend team.
-2. Implement `AnalysisService` (`src/api/service.ts`) over `fetch`, mapping failures to `AnalysisError` codes.
+1. The contract is fixed in [`docs/api-contract.md`](docs/api-contract.md) (v1). The backend's `/analyses` endpoints are not implemented yet.
+2. Implement `AnalysisService` (`src/api/service.ts`) over `fetch`. Map failed responses with `fromErrorResponse` and failed jobs with `fromApiError` (`src/api/errors.ts`).
 3. Return it from `createAnalysisService()` in `src/api/index.ts` (e.g. when `VITE_API_BASE_URL` is set).
 
 Components never import the mock directly, except the demo-channel shortcuts in
@@ -105,7 +105,7 @@ Components never import the mock directly, except the demo-channel shortcuts in
 
 ## Known limitations (Phase 1)
 
-- Demo data only; no HTTP client yet (by design, until the contract is agreed).
+- Demo data only; no HTTP client yet. The contract is agreed (v1), but the backend endpoints don't exist yet.
 - Demo evidence shows video titles without links, because demo video IDs are made up. YouTube links appear only for real (`source: "youtube"`) results.
-- Periods are grouped by video publish date only. Comment-date grouping is reserved in the types but not exposed in the UI.
+- Periods are grouped by video publish date only. Comment-date grouping is reserved in the contract but not supported yet.
 - No URL state yet: an analysis can't be shared by link.

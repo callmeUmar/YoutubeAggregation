@@ -1,23 +1,35 @@
-# Proposed frontend ↔ backend contract (draft)
+# Frontend ↔ backend API contract (v1)
 
-**Status: proposal, not agreed.** The backend is still in development. Nothing
-here describes an implemented endpoint. The TypeScript source of truth for these
-shapes is [`src/api/types.ts`](../src/api/types.ts); change both together.
+**Status: v1, accepted by the backend (Umar), 2026-11-30.** This replaces the
+earlier draft proposal. Section 6 lists what changed from it.
 
-The frontend reaches data only through the `AnalysisService` interface
-([`src/api/service.ts`](../src/api/service.ts)). Phase 1 ships a deterministic
-mock (`src/mock/`). An HTTP implementation can replace it in
-`src/api/index.ts` without touching any component.
+- The shapes are fixed in code on both sides:
+  [`src/api/types.ts`](../src/api/types.ts) and
+  [`src/api/errors.ts`](../src/api/errors.ts) (frontend), and
+  [`backend/api/schemas.py`](../../backend/api/schemas.py) and
+  [`backend/api/errors.py`](../../backend/api/errors.py) (backend). Change them
+  together with this doc.
+- [`fixtures/contract/`](../../fixtures/contract/) holds example payloads. The
+  backend tests check that they round-trip through the models exactly.
+- Also checked by backend tests: `SENTIMENTS`, `PERIOD_IDS` and
+  `API_ERROR_CODES` in the TypeScript files must match the backend.
+- **Not implemented yet:** the `/analyses` endpoints. `GET /health`, the
+  contract models and the error envelope exist now.
+- Items marked **Pending (analysis)** need Muhammad to confirm them. None of
+  them changes a JSON shape.
 
-Conventions assumed from the backend README: JSON is camelCase, timestamps are
-UTC ISO 8601, YouTube IDs are primary keys, and the quota day resets at midnight
-`America/Los_Angeles`.
+Conventions:
+
+- JSON keys are camelCase.
+- Timestamps are ISO 8601 in UTC with a `Z` (`2026-11-11T18:00:00Z`).
+- Dates are `YYYY-MM-DD`. A range covers whole **UTC** days, and both ends
+  are included.
+- IDs are YouTube's own IDs.
+- The quota day resets at midnight `America/Los_Angeles`.
 
 ---
 
 ## 1. Start (or reuse) an analysis: `POST /analyses`
-
-Request:
 
 ```json
 {
@@ -28,29 +40,73 @@ Request:
 }
 ```
 
-- `channel` is already normalized by the frontend: a lowercase `@handle` or a
-  case-preserved `UC…` channel ID. The frontend also accepts youtube.com links
-  but converts them before sending.
-- Dates are **inclusive** calendar dates (`YYYY-MM-DD`).
-- The frontend guarantees `start <= end`, no future dates, no overlap between
-  periods, and at most 366 days per period.
+**`channel`** accepts any of these:
 
-Proposed response: `202 Accepted` (or `200` on a cache hit), as an `AnalysisJob`:
+- a `UC…` channel ID;
+- an `@handle` or a bare handle (case-insensitive);
+- a youtube.com URL of the form `/channel/UC…`, `/@handle` or `/user/name`.
+
+`/c/` custom URLs are rejected with `INVALID_CHANNEL`. The API can only resolve
+them through search, which costs 100 quota units.
+
+**`groupBy`** is optional and defaults to `"videoPublishedAt"`. No other value
+is supported yet.
+
+**Validation.** The backend repeats the frontend's checks. A request that
+fails any of them gets `422 INVALID_REQUEST`:
+
+- `start <= end`;
+- `start` is on or after `2005-04-23`;
+- each period is at most 366 days long;
+- the two periods do not overlap;
+- `end` is no later than **tomorrow in UTC**. This lets a viewer anywhere
+  (up to UTC+14) pick their own "today".
+
+**What happens.**
+
+1. **The channel is resolved first, before responding.** This costs 0 quota
+   units if the channel is already stored and 1 unit otherwise. Errors at this
+   step are returned directly:
+   - `404 INVALID_CHANNEL`
+   - `429 QUOTA_EXHAUSTED`: the channel isn't stored and the quota is used up
+   - `429 RATE_LIMITED`
+   - `500 INTERNAL`
+2. **The key is computed.** It is a hash of the resolved channel ID, both
+   periods and `groupBy`. So `@creatorlab` and its `UC…` ID give the same key.
+   Treat the key as opaque.
+3. **The backend responds:**
+
+| Situation | Response |
+|---|---|
+| No run for this key, or the last run failed, or it finished more than 24 h ago (`ANALYSIS_TTL_HOURS`) | `202 Accepted`, a new run starts under the same key |
+| A run is queued or running, or finished less than 24 h ago | `200 OK` with that run |
+
+The body is an `AnalysisJob` in both cases:
 
 ```json
-{ "key": "a1b2c3…", "status": "queued", "progress": 0, "step": "Queued", "error": null, "result": null }
+{ "key": "ca6139ee…", "status": "queued", "progress": 0, "step": "Queued", "error": null, "result": null }
 ```
 
 ## 2. Poll: `GET /analyses/{key}`
 
-Returns the same `AnalysisJob` shape. `status` is one of
-`queued | running | done | error` (matching the `analyses` table). When
-`status` is `done`, `result` is an `AnalysisResult`:
+Returns the same `AnalysisJob`. An unknown key gets `404 NOT_FOUND`.
+
+- Poll every 1–2 s until `status` is `done` or `error`.
+- `status` is one of `queued | running | done | error`.
+- `progress` is a number from 0 to 100.
+- `step` is human-readable text to show as-is, e.g.
+  `"Fetching comments (12 of 40 videos)"`. Don't parse it.
+- `result` is set **exactly** when `status` is `done`.
+- `error` is set **exactly** when `status` is `error`. A failed job is still
+  an HTTP `200`; the failure is in `error` (see §4).
+
+When `status` is `done`, `result` is an `AnalysisResult`. Abridged from
+[`fixtures/contract/analysis_job_done.json`](../../fixtures/contract/analysis_job_done.json):
 
 ```jsonc
 {
-  "key": "a1b2c3…",
-  "source": "youtube",                 // frontend shows a DEMO banner for anything else
+  "key": "ca6139ee…",
+  "source": "youtube",                 // the backend always sends "youtube"; "demo" is the mock
   "channel": { "id": "UC…", "handle": "@creatorlab", "title": "Creator Lab", "url": "https://www.youtube.com/@creatorlab" },
   "groupBy": "videoPublishedAt",
   "generatedAt": "2026-11-11T18:00:00Z",
@@ -61,8 +117,10 @@ Returns the same `AnalysisJob` shape. `status` is one of
       "range": { "start": "2026-05-16", "end": "2026-08-13" },
       "videoCount": 37,                // videos whose comments were analyzed
       "videosSkipped": 3,              // e.g. comments disabled
-      "commentCount": 3122,            // == praise + neutral + criticism
-      "sentiment": { "praise": 1737, "neutral": 732, "criticism": 653 }
+      "commentCount": 3122,            // == praise + neutral + criticism (enforced)
+      "sentiment": { "praise": 1737, "neutral": 732, "criticism": 653 },
+      "videoCapHit": false,            // NEW: >50 videos in range; only the newest 50 were used
+      "commentCapHitVideos": 1         // NEW: videos where only the newest 2,000 threads were used
     },
     "B": { "…": "same shape" }
   },
@@ -77,100 +135,198 @@ Returns the same `AnalysisJob` shape. `status` is one of
   "keywords": {
     "A": [ { "term": "audio", "count": 175, "sentiment": { "praise": 90, "neutral": 40, "criticism": 45 } } ],
     "B": [ "…" ]
-  }
+  },
+  "quotaLimited": false                // NEW: quota soft limit hit while collecting (see Q10)
 }
 ```
 
-Design choices behind this shape:
+Rules, all checked by the backend models:
 
-- **Counts, not percentages.** The frontend computes every percentage, so each
-  number on screen traces back to a count of comments.
-- **Trend buckets carry `index`**, so the frontend can overlay "week 3 of A"
-  and "week 3 of B" even when the periods are months apart.
-- **Keywords carry per-sentiment counts**, which the keyword bars show as a
-  sentiment mix.
+- **Counts, not percentages.** The frontend computes every percentage, so
+  each number on screen traces back to a count of comments.
+- Every `commentCount`, and every keyword `count`, equals the sum of its
+  `sentiment`.
+- `periods` and `keywords` always have both `A` and `B`.
+- `channel.handle` is lowercase with a leading `@`, or `null`.
+- `trend` is ordered by period, then `index`. Buckets carry `index`, so
+  "week 3 of A" can be overlaid on "week 3 of B".
+- `keywords` is ordered by highest `count` first.
+
+**Coverage.** The backend caps how much it collects, to keep quota use
+predictable. The result reports when a cap was hit, so the UI never implies
+full coverage:
+
+| Flag | Meaning |
+|---|---|
+| `videoCapHit` | More than 50 videos (`MAX_VIDEOS_PER_PERIOD`) were published in the period. Only the newest 50 were analyzed. |
+| `commentCapHitVideos` | Number of videos where only the newest 2,000 comment threads (`MAX_THREADS_PER_VIDEO`) were fetched. |
+| `quotaLimited` | The daily quota's soft limit was reached during collection. Collection then used only data already stored, so some comments may be missing or older than the usual 24 h refresh. |
 
 ## 3. Evidence: `GET /analyses/{key}/comments`
 
-Query parameters (all optional, all narrowing):
+Query parameters (all optional, all narrowing). An invalid value gets
+`422 INVALID_REQUEST`:
 
 | Param | Example | Meaning |
 |---|---|---|
 | `period` | `A` | Only comments in that period |
 | `sentiment` | `criticism` | Only that label |
-| `keyword` | `audio` | Case-insensitive whole-word match, same rule used to count keywords |
-| `videoPublishedFrom` / `videoPublishedTo` | `2026-06-06` | Trend bucket: comments on videos published in this inclusive range |
-| `cursor` | opaque | From the previous page's `nextCursor` |
-| `limit` | `20` | Page size (mock: default 20, max 100) |
+| `keyword` | `audio` | Comments that mention the term. Uses the same matching rule as the keyword counts. |
+| `videoPublishedFrom` / `videoPublishedTo` | `2026-06-06` | A trend bucket: comments on videos published in this range (both ends included) |
+| `cursor` | opaque | The previous page's `nextCursor` |
+| `limit` | `20` | Page size: 1–100, default 20 |
 
-Response:
+The analysis must be `done`. For an unknown key, or one that isn't finished,
+the response is `404 NOT_FOUND`.
+
+The response, abridged from
+[`fixtures/contract/comment_page.json`](../../fixtures/contract/comment_page.json):
 
 ```jsonc
 {
   "items": [
     {
-      "id": "Ugx…",
-      "text": "The audio keeps cutting out around the middle.",   // plain text (see Q9)
-      "authorName": "@someone",
+      "id": "UgxAudio0001",
+      "text": "The audio keeps cutting out around the middle.",   // plain text (textOriginal); never HTML
+      "authorName": "@someone",                                 // CHANGED: may be null (see §6)
       "likeCount": 12,
       "publishedAt": "2026-06-08T14:02:11Z",
       "sentiment": "criticism",
       "period": "A",
       "isReply": false,
-      "video": { "id": "<11-char video id>", "title": "…", "publishedAt": "2026-06-07T16:00:00Z", "url": "https://www.youtube.com/watch?v=<id>" },
-      "url": "https://www.youtube.com/watch?v=…&lc=Ugx…"
+      "video": { "id": "vidJun2026a", "title": "…", "publishedAt": "2026-06-07T16:00:00Z", "url": "https://www.youtube.com/watch?v=vidJun2026a" },
+      "url": "https://www.youtube.com/watch?v=vidJun2026a&lc=UgxAudio0001"
     }
   ],
-  "total": 175,          // matches across all pages; must equal the count shown on the dashboard
+  "total": 45,           // matches across all pages; equals the count shown on the dashboard
   "nextCursor": "…"      // null on the last page
 }
 ```
 
-Sort order in the mock: most liked first, then newest, then `id`.
+Sort order: most liked first, then newest, then `id`. This is the same as the
+mock.
 
 ## 4. Errors
 
-Proposed body for any non-2xx response, and for `status: "error"` jobs:
+Every non-2xx response has this body:
 
 ```json
-{ "error": { "code": "QUOTA_EXHAUSTED", "message": "…", "retryAt": "2026-11-12T08:00:00Z" } }
+{ "error": { "code": "QUOTA_EXHAUSTED", "message": "The daily YouTube API quota has been used up.", "retryAt": "2026-11-12T08:00:00Z" } }
 ```
 
-| `code` | Suggested HTTP | UI behaviour |
-|---|---|---|
-| `INVALID_CHANNEL` | 404 | "We couldn't find that channel", focus the channel field |
-| `COMMENTS_UNAVAILABLE` | 200 job with `status: error`, or 422 | "No comments to analyze", suggest wider dates |
-| `QUOTA_EXHAUSTED` | 429 | "Daily YouTube quota reached", shows reset time from `retryAt` |
-| *(any other)* | 5xx | Generic "Something went wrong" + retry |
+A failed job uses the same three fields as its `error`, with HTTP `200` and
+`status: "error"`.
 
-`NETWORK` is client-side only: the frontend uses it when `fetch` itself fails.
+- `message` is a readable English sentence and is safe to show. It never
+  contains internal details; those are only logged on the server.
+- `retryAt` is set only for `QUOTA_EXHAUSTED`. It is the next midnight
+  Pacific time, in UTC.
+- A `429` that has a `retryAt` also sends a `Retry-After` header in seconds.
+  CORS exposes that header to the browser.
+- All error responses carry CORS headers, including `500`s. A server error is
+  therefore never mistaken for `NETWORK`.
 
-## 5. Open questions for Umar (API) and Muhammad (sentiment analysis)
+| `code` | HTTP | When | Frontend shows |
+|---|---|---|---|
+| `INVALID_CHANNEL` | 404 | `POST`: input isn't a channel, the channel doesn't exist, or it's a `/c/` URL | "We couldn't find that channel" |
+| `COMMENTS_UNAVAILABLE` | job error | No videos in either period, or comments are off on every selected video | "No comments to analyze" |
+| `QUOTA_EXHAUSTED` | 429, or job error | `POST`: channel not stored and quota used up. Job: quota ran out before *any* comments were collected. | "Daily YouTube quota reached" + reset time |
+| `RATE_LIMITED` | 429, or job error | YouTube is rate-limiting. Later, the API's own rate limit too. | Generic error + retry |
+| `INVALID_REQUEST` | 422 (405 for a wrong method) | Body or query fails validation. The message names the field. | Generic error + retry |
+| `NOT_FOUND` | 404 | Unknown route or analysis key, or evidence for an unfinished analysis | Generic error + retry |
+| `INTERNAL` | 500, or job error | Anything unexpected, including YouTube 5xx | Generic error + retry |
 
-1. **Async vs sync.** Is `POST /analyses` + polling `GET /analyses/{key}` the plan,
-   or does `POST` block until done? What poll interval is acceptable?
-2. **Result schema.** Can `result_json` adopt the `AnalysisResult` shape above,
-   or what should change? Who computes trend buckets: the API or `analyze()`?
-3. **Channel resolution.** Does the backend accept `@handle` and `UC…` IDs as
-   sent? Should it also accept full URLs? What does `handle` look like in
-   responses (with or without `@`)? The DB stores it lowercase without `@`.
-4. **Date semantics.** Are period boundaries interpreted in UTC, Pacific time,
-   or the viewer's time zone? (The frontend sends plain dates, and the mock treats
-   them as UTC.)
-5. **Bucket granularity.** The mock uses weeks when both periods are ≤120 days,
-   otherwise 30-day blocks. Is that acceptable, or should calendar months be used?
-6. **Keyword definition (Muhammad).** Tokenization, stop words, bigrams? Is `count` the
-   number of comments mentioning the term (the mock's choice) or total occurrences?
-   Top-N per period (the mock uses 10)? Can per-keyword sentiment counts be provided?
-7. **Replies.** Are replies (`parent_id` set) analyzed and counted? The UI can show
-   a "Reply" tag either way.
-8. **Sampling.** If quota forces a cap on comments per video, the response needs a
-   flag (e.g. `sampled: true`, `commentsAvailable`) so the UI never implies full coverage.
-9. **Comment text.** Please return plain text (YouTube `textOriginal`), not
-   `textDisplay` HTML. The UI renders text only, never HTML.
-10. **Quota soft limit.** Above `QUOTA_SOFT_LIMIT` the backend serves cached data
-    only. How is that signalled: an error, or a result with a `stale`/`cachedAt` field?
-11. **Error codes.** Are the codes in §4 acceptable? Any others (e.g. `CHANNEL_TOO_LARGE`)?
-12. **Base URL & CORS.** The frontend will read `VITE_API_BASE_URL`. The backend's
-    default `CORS_ORIGINS` already includes `http://localhost:5173`, which the dev
-    server uses.
+On the frontend, `fromErrorResponse(json, status)` maps a failed response and
+`fromApiError(job.error)` maps a failed job, both in `src/api/errors.ts`.
+
+- Codes with their own UI copy keep their code.
+- Every other code, including one added later, becomes `UNKNOWN`. The UI then
+  shows the generic message, with the server's `message` as detail.
+- `NETWORK` is client-side only. It means `fetch` itself failed.
+
+**Backend mapping** (`backend/api/errors.py`). A failed `Analysis` row stores a
+lowercase `error_code`, which maps like this:
+
+| `analyses.error_code` | Wire `code` |
+|---|---|
+| `channel_not_found` | `INVALID_CHANNEL` |
+| `no_videos_in_range` | `COMMENTS_UNAVAILABLE` |
+| `comments_disabled_all` | `COMMENTS_UNAVAILABLE` |
+| `quota_exhausted` | `QUOTA_EXHAUSTED` |
+| `rate_limited` | `RATE_LIMITED` |
+| `internal` | `INTERNAL` |
+
+YouTube errors raised during `POST` map the same way. `channelNotFound` becomes
+`INVALID_CHANNEL`, quota errors become `QUOTA_EXHAUSTED`, rate-limit errors
+become `RATE_LIMITED`, and anything else becomes `INTERNAL`. Per-video errors
+(comments disabled, video not found) never fail a request: the video is
+skipped and counted in `videosSkipped`. The tables are exhaustive, so adding an
+internal code without choosing its wire code fails the backend tests.
+
+## 5. Answers to the draft's open questions
+
+1. **Async vs sync.** Async: `POST /analyses`, then poll `GET /analyses/{key}`
+   every 1–2 s.
+2. **Result schema.** Adopted as proposed, plus the coverage fields above.
+   *Pending (analysis):* the API should compute the trend buckets from
+   per-comment labels, so `analyze()` doesn't need to know about buckets. The
+   JSON shape is the same either way.
+3. **Channel resolution.** IDs, handles and `/channel/`, `/@`, `/user/` URLs
+   are accepted, as sent. `/c/` URLs are rejected. Responses return `handle`
+   **with** `@`. (The DB stores it lowercase without `@`.)
+4. **Date semantics.** UTC whole days, both ends included. A video published
+   at `2026-03-01T02:00Z` belongs to 2026-03-01 for every viewer.
+5. **Bucket granularity.** Same as the mock: weeks when both periods are 120
+   days or shorter, otherwise 30-day blocks. Blocks start at the period's
+   start, and the last one may be shorter.
+6. **Keywords.** `count` is the number of **comments** that mention the term,
+   not the number of occurrences. This is required for the evidence `total` to
+   equal the count shown. Each keyword carries per-sentiment counts.
+   *Pending (analysis):* tokenization, stop words, bigrams, and top-N per
+   period (the mock uses 10).
+7. **Replies.** Included in all counts. Each one is flagged `isReply: true`.
+8. **Sampling.** Reported by `videoCapHit` and `commentCapHitVideos` per
+   period. There is no random sampling: caps keep the newest videos and
+   threads.
+9. **Comment text.** Plain text from YouTube's `textOriginal`.
+10. **Quota soft limit.** The backend returns a normal result with
+    `quotaLimited: true`. It returns `QUOTA_EXHAUSTED` only when there is
+    nothing to analyze: the channel isn't stored, or no comments could be
+    collected at all.
+11. **Error codes.** Accepted, plus `RATE_LIMITED`, `INVALID_REQUEST`,
+    `NOT_FOUND` and `INTERNAL`. The UI treats all four as generic errors.
+    `CHANNEL_TOO_LARGE` isn't needed: the caps above cover large channels.
+12. **Base URL & CORS.** `VITE_API_BASE_URL` works. The default
+    `CORS_ORIGINS` includes `http://localhost:5173`, and `Retry-After` is
+    exposed.
+
+## 6. Changes from the draft (already applied to `src/api/`)
+
+- `GroupBy` is now only `'videoPublishedAt'`.
+- New fields:
+  - `PeriodSummary.videoCapHit: boolean`
+  - `PeriodSummary.commentCapHitVideos: number`
+  - `AnalysisResult.quotaLimited: boolean`
+
+  The mock always sets them to `false` / `0`.
+- `CommentEvidence.authorName` is now `string | null`. Comments stored before
+  the backend collected author names have none until their video is
+  re-fetched. `EvidencePanel` hides the name when it is `null`.
+- New types:
+  - `AnalysisJob`, the poll response;
+  - `ApiErrorBody`, the error body;
+  - `API_ERROR_CODES`, the wire codes.
+- New functions for mapping errors: `fromApiError` and `fromErrorResponse`.
+
+## 7. Still open
+
+- **Analysis (Muhammad):**
+  - Confirm the labels are exactly `praise | neutral | criticism`.
+  - Keyword tokenization, stop words, bigrams, and top-N.
+  - The `analyze()` interface. It must return per-comment labels and the
+    terms each comment matched, so that keyword filters and keyword counts use
+    the same rule.
+- **Frontend:**
+  - Show a coverage notice when `videoCapHit`, `commentCapHitVideos` or
+    `quotaLimited` is set.
+  - Add the HTTP `AnalysisService`.

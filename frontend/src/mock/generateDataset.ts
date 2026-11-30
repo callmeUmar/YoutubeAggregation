@@ -199,6 +199,8 @@ function summarize(period: PeriodId, range: DateRange, videos: MockVideo[], comm
     videosSkipped: skipped,
     commentCount: comments.length,
     sentiment,
+    videoCapHit: false,
+    commentCapHitVideos: 0,
   };
 }
 
@@ -292,6 +294,7 @@ export function generateDataset(request: AnalysisRequest, today: string, generat
       ...trendFor('B', b.range, granularity, b.videos, b.comments),
     ],
     keywords: { A: keywordsFor(a.comments), B: keywordsFor(b.comments) },
+    quotaLimited: false,
   };
   return { result, comments: [...a.comments, ...b.comments] };
 }

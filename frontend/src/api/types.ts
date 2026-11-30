@@ -1,10 +1,13 @@
+import type { ApiErrorBody } from './errors';
+
 /**
  * Domain types shared by the UI and every AnalysisService implementation.
  *
- * These mirror the *proposed* JSON contract in `docs/api-contract.md`. The
- * backend schema has not been agreed yet; change these types (and that doc)
- * together once it is. All JSON is camelCase, matching the backend's Pydantic
- * convention described in the root README.
+ * These are the v1 JSON contract described in `docs/api-contract.md`. The
+ * backend's copy is `backend/api/schemas.py` (Pydantic, camelCase on the wire);
+ * change all three together. `tests/test_contract.py` in the backend fails if
+ * `SENTIMENTS`, `PERIOD_IDS` or `API_ERROR_CODES` (./errors.ts) drift, and
+ * `fixtures/contract/*.json` holds example payloads both sides agree on.
  */
 
 export const SENTIMENTS = ['praise', 'neutral', 'criticism'] as const;
@@ -20,15 +23,19 @@ export interface DateRange {
 }
 
 /**
- * Which timestamp decides whether a comment belongs to a period.
- * Phase 1 always sends `videoPublishedAt` (the agreed design); the backend
- * stores both dates, so `commentPublishedAt` is reserved for later.
+ * Which timestamp decides whether a comment belongs to a period. Only
+ * `videoPublishedAt` is supported; the backend rejects anything else with
+ * `INVALID_REQUEST`. (`commentPublishedAt` is reserved: the backend stores both
+ * dates, but selects videos by publish date.)
  */
-export type GroupBy = 'videoPublishedAt' | 'commentPublishedAt';
+export type GroupBy = 'videoPublishedAt';
 
 /** Body of `POST /analyses`. */
 export interface AnalysisRequest {
-  /** Normalized channel reference: `@handle` (lowercase) or a `UC…` channel ID. */
+  /**
+   * Normalized channel reference: `@handle` (lowercase) or a `UC…` channel ID.
+   * The backend also accepts youtube.com `/@handle`, `/channel/UC…` and `/user/…` URLs.
+   */
   channel: string;
   periodA: DateRange;
   periodB: DateRange;
@@ -42,6 +49,7 @@ export type SentimentCounts = Record<Sentiment, number>;
 
 export interface ChannelInfo {
   id: string;
+  /** Lowercase with a leading `@` (e.g. `@creatorlab`), or null if unknown. */
   handle: string | null;
   title: string;
   url: string;
@@ -57,6 +65,13 @@ export interface PeriodSummary {
   /** Comments analyzed. Always equals the sum of `sentiment`. */
   commentCount: number;
   sentiment: SentimentCounts;
+  /**
+   * More videos were published in the range than the backend's per-period cap
+   * (50), so only the newest were analyzed. Don't imply full coverage.
+   */
+  videoCapHit: boolean;
+  /** Analyzed videos where only the newest 2,000 comment threads were fetched. */
+  commentCapHitVideos: number;
 }
 
 export type TrendGranularity = 'week' | 'month';
@@ -75,7 +90,10 @@ export interface TrendBucket {
 
 export interface KeywordStat {
   term: string;
-  /** Number of comments in the period that mention the term. */
+  /**
+   * Number of comments in the period that mention the term (not occurrences).
+   * Equals the sum of `sentiment`, and the evidence `total` for this keyword.
+   */
   count: number;
   sentiment: SentimentCounts;
 }
@@ -93,6 +111,11 @@ export interface AnalysisResult {
   trend: TrendBucket[];
   /** Top keywords per period, highest count first. */
   keywords: Record<PeriodId, KeywordStat[]>;
+  /**
+   * The daily YouTube quota's soft limit was reached while collecting, so some
+   * comments may be missing or older than usual.
+   */
+  quotaLimited: boolean;
 }
 
 export type AnalysisStatus = 'queued' | 'running' | 'done' | 'error';
@@ -104,6 +127,15 @@ export interface AnalysisProgress {
   progress: number;
   /** Human-readable step, e.g. "Fetching comments". */
   step: string | null;
+}
+
+/** Response of `POST /analyses` and `GET /analyses/{key}`. */
+export interface AnalysisJob extends AnalysisProgress {
+  key: string;
+  /** Set exactly when `status` is `error`. Map it with `fromApiError` (./errors.ts). */
+  error: ApiErrorBody | null;
+  /** Set exactly when `status` is `done`. */
+  result: AnalysisResult | null;
 }
 
 /** Query for `GET /analyses/{key}/comments`. Every field narrows the set. */
@@ -128,8 +160,10 @@ export interface VideoRef {
 
 export interface CommentEvidence {
   id: string;
+  /** Plain text (YouTube `textOriginal`). Render as text, never as HTML. */
   text: string;
-  authorName: string;
+  /** YouTube display name; null for comments stored before names were collected. */
+  authorName: string | null;
   likeCount: number;
   publishedAt: string;
   sentiment: Sentiment;

@@ -162,7 +162,7 @@ function CommentCard({ comment, term, isDemo }: { comment: CommentEvidence; term
   return (
     <li className="comment">
       <div className="comment__meta">
-        <span className="comment__author">{comment.authorName}</span>
+        {comment.authorName && <span className="comment__author">{comment.authorName}</span>}
         {comment.isReply && <span className="comment__reply">Reply</span>}
         <time dateTime={comment.publishedAt}>{formatDate(comment.publishedAt)}</time>
         <span className="comment__likes">

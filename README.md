@@ -90,6 +90,14 @@ Dockerfile, docker-compose.yml
 
 ## API
 
+The full frontend contract (`/analyses`, evidence, error codes) is in
+[`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Its models
+and the error envelope are in `backend/api/schemas.py` and
+`backend/api/errors.py`; the `/analyses` endpoints are not implemented yet.
+
+Every error response is `{"error": {"code", "message", "retryAt"}}`, including
+validation errors and 500s.
+
 ### `GET /health`
 
 ```json
