@@ -202,6 +202,27 @@ class Analysis(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
 
+class AnalysisComment(Base):
+    """A comment counted by a finished analysis, with the period and label it was counted under.
+
+    Frozen when the analysis finishes, so the evidence endpoint lists exactly
+    the comments behind the dashboard's numbers, even if newer comments are
+    fetched later or the model is upgraded.
+    """
+
+    __tablename__ = "analysis_comments"
+    __table_args__ = (
+        CheckConstraint("period IN ('A', 'B')", name="period"),
+        CheckConstraint("sentiment IN ('praise', 'neutral', 'criticism')", name="sentiment"),
+        Index("ix_analysis_comments_key_period_sentiment", "analysis_key", "period", "sentiment"),
+    )
+
+    analysis_key: Mapped[str] = mapped_column(ForeignKey("analyses.key", ondelete="CASCADE"), primary_key=True)
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), primary_key=True)
+    period: Mapped[str] = mapped_column(String(1))
+    sentiment: Mapped[str] = mapped_column(String(16))
+
+
 class QuotaUsage(Base):
     """YouTube API units spent per quota day (calendar day in Pacific time)."""
 

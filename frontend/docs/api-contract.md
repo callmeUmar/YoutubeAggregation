@@ -13,8 +13,9 @@ earlier draft proposal. Section 6 lists what changed from it.
   backend tests check that they round-trip through the models exactly.
 - Also checked by backend tests: `SENTIMENTS`, `PERIOD_IDS` and
   `API_ERROR_CODES` in the TypeScript files must match the backend.
-- **Not implemented yet:** the `/analyses` endpoints. `GET /health`, the
-  contract models and the error envelope exist now.
+- **Implemented:** all endpoints below (`backend/api/routes/analyses.py`).
+  `tests/test_analyses_api.py` checks them end to end, including that every
+  keyword count equals its evidence `total`.
 - Sentiment and keyword rules are decided (§5, items 2 and 6). They are
   implemented in [`backend/analysis/`](../../backend/analysis/).
 

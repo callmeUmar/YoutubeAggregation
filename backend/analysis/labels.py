@@ -12,7 +12,7 @@ from functools import partial
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.analysis.sentiment import MODEL_VERSION, label_comments
+from backend.analysis.sentiment import MODEL_VERSION, label_comments, load_model
 from backend.analysis.types import CommentText, LabeledComment, ProgressCallback
 from backend.db.models import CommentLabel
 from backend.db.types import utcnow
@@ -27,10 +27,11 @@ class Labeler:
 
     version: str
     label: Callable[..., list[LabeledComment]]  # (comments, *, on_progress=None) -> labels in input order
+    warm_up: Callable[[], object] | None = None  # load the model up front (so progress can say so)
 
 
 def default_labeler(batch_size: int) -> Labeler:
-    return Labeler(MODEL_VERSION, partial(label_comments, batch_size=batch_size))
+    return Labeler(MODEL_VERSION, partial(label_comments, batch_size=batch_size), warm_up=load_model)
 
 
 def stored_labels(session: Session, comment_ids: Sequence[str], version: str) -> dict[str, LabeledComment]:
@@ -56,7 +57,18 @@ def ensure_labels(
     `on_progress(done, total)` counts only the comments that need the model.
     """
     labels = stored_labels(session, [c.id for c in comments], labeler.version)
-    missing = [c for c in comments if c.id not in labels]
+    labels.update(label_missing(session, [c for c in comments if c.id not in labels], labeler, on_progress))
+    return labels
+
+
+def label_missing(
+    session: Session,
+    missing: Sequence[CommentText],
+    labeler: Labeler,
+    on_progress: ProgressCallback | None = None,
+) -> dict[str, LabeledComment]:
+    """Label `missing` with the model and store the labels, chunk by chunk."""
+    labels: dict[str, LabeledComment] = {}
     if on_progress:
         on_progress(0, len(missing))
     for start in range(0, len(missing), SAVE_CHUNK):

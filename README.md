@@ -9,8 +9,8 @@ This repo holds the backend (FastAPI + SQLAlchemy), the comment analysis
 (`backend/analysis/`: a sentiment model and keywords) and the React dashboard
 (`frontend/`, which talks to the backend over HTTP).
 
-> Status: **Stage 2 (data collection)**. The schema, `GET /health` and YouTube
-> data collection are in place. `/analyses` and rate limiting come in later stages.
+> Status: **prototype**. Collection, analysis and the `/analyses` endpoints
+> work end to end. Rate limiting of the API itself is not implemented yet.
 
 ## Quick start (Docker)
 
@@ -77,6 +77,8 @@ All settings are environment variables, read from `.env` (see `.env.example`).
 | `CHANNEL_REFRESH_HOURS` | `24`                                       | Re-list a channel's uploads, or re-fetch a video's comments, at most this often |
 | `MAX_VIDEOS_PER_PERIOD` | `50`                                       | Newest videos taken per period                                     |
 | `MAX_THREADS_PER_VIDEO` | `2000`                                     | Comment threads fetched per video per request                      |
+| `ANALYSIS_TTL_HOURS` | `24`                                          | A finished analysis is reused for this long; after that, the same request runs it again |
+| `SENTIMENT_BATCH_SIZE` | `32`                                        | Comments per batch through the sentiment model (CPU)               |
 
 ## Repository layout
 
@@ -99,7 +101,19 @@ Dockerfile, docker-compose.yml
 The full frontend contract (`/analyses`, evidence, error codes) is in
 [`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Its models
 and the error envelope are in `backend/api/schemas.py` and
-`backend/api/errors.py`; the `/analyses` endpoints are not implemented yet.
+`backend/api/errors.py`.
+
+- `POST /analyses` resolves the channel, then returns `202` and starts a
+  background job. It returns `200` if the same analysis is running or
+  finished within `ANALYSIS_TTL_HOURS`.
+- `GET /analyses/{key}` reports `status`, `progress` and `step`, then the
+  result.
+- `GET /analyses/{key}/comments` lists the comments behind any number on the
+  dashboard.
+
+Jobs run one at a time on a background thread (`backend/jobs/`): fetch, then
+label, then keywords, then aggregate. A job still running when the server
+stops is marked failed at the next start, and the same request runs it again.
 
 Every error response is `{"error": {"code", "message", "retryAt"}}`, including
 validation errors and 500s.

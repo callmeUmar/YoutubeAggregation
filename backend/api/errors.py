@@ -108,7 +108,7 @@ class ApiError(Exception):
         if code is ApiErrorCode.INTERNAL:
             # Upstream details (status, reason) go to the log, not to the client.
             logger.error("YouTube API failure: %s (status=%s, reason=%s)", exc, exc.status, exc.reason)
-            return cls(code, now=now)
+            return cls(code, exc.public_message, now=now)
         return cls(code, str(exc) if code is ApiErrorCode.INVALID_CHANNEL else None, now=now)
 
 
