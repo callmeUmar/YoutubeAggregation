@@ -4,10 +4,10 @@ React dashboard where a creator enters a YouTube channel, picks two date ranges,
 and compares comment sentiment (praise / neutral / criticism), trends, and top
 keywords. Every number links to the comments behind it.
 
-> **Phase 1 runs on DEMO DATA only.** There is no backend integration yet. All
-> numbers and comments are generated locally and deterministically, and the UI
-> labels them as demo data everywhere they appear. Nothing comes from the
-> YouTube API.
+> **Two data sources.** With `VITE_API_BASE_URL` set, the app uses the real
+> backend (see "Connecting the real backend"). Without it, it uses DEMO DATA:
+> numbers and comments generated locally and deterministically, labeled as demo
+> data everywhere they appear, with nothing from the YouTube API.
 
 Stack: React 19, TypeScript, Vite, Recharts, plain CSS. Tests use Vitest and
 Testing Library. No state-management or UI-kit libraries.
@@ -86,11 +86,26 @@ docs/
   api-contract.md   Backend API contract (v1) and what is still open
 ```
 
-## Connecting the real backend (later)
+## Connecting the real backend
 
-1. The contract is fixed in [`docs/api-contract.md`](docs/api-contract.md) (v1). The backend's `/analyses` endpoints are not implemented yet.
-2. Implement `AnalysisService` (`src/api/service.ts`) over `fetch`. Map failed responses with `fromErrorResponse` and failed jobs with `fromApiError` (`src/api/errors.ts`).
-3. Return it from `createAnalysisService()` in `src/api/index.ts` (e.g. when `VITE_API_BASE_URL` is set).
+Set `VITE_API_BASE_URL` to the backend's origin, for example in `.env.local`
+(git-ignored; see `.env.example`):
+
+```bash
+echo 'VITE_API_BASE_URL=http://localhost:8000' > .env.local
+npm run dev
+```
+
+`createAnalysisService()` (`src/api/index.ts`) then returns the HTTP service
+(`src/api/httpService.ts`). Without the variable, the app keeps using the DEMO
+DATA mock.
+
+The HTTP service posts `POST /analyses` and then polls `GET /analyses/{key}`
+every second, showing the backend's `step` while it waits. It maps failures
+onto the UI's error codes with `fromErrorResponse` and `fromApiError`.
+
+The backend's `CORS_ORIGINS` must include the app's origin. The default
+covers `http://localhost:5173` and `:3000`.
 
 Components never import the mock directly, except the demo-channel shortcuts in
 `App.tsx`, which only appear while `service.source === 'demo'`.
@@ -103,9 +118,9 @@ Components never import the mock directly, except the demo-channel shortcuts in
 - Chart colors were checked for color-vision deficiency and contrast in light and dark modes. Text meets WCAG AA contrast.
 - Supports `prefers-color-scheme`, `prefers-reduced-motion`, and `forced-colors`.
 
-## Known limitations (Phase 1)
+## Known limitations
 
-- Demo data only; no HTTP client yet. The contract is agreed (v1), but the backend endpoints don't exist yet.
+- Without `VITE_API_BASE_URL` the app shows demo data only.
 - Demo evidence shows video titles without links, because demo video IDs are made up. YouTube links appear only for real (`source: "youtube"`) results.
 - Periods are grouped by video publish date only. Comment-date grouping is reserved in the contract but not supported yet.
 - No URL state yet: an analysis can't be shared by link.

@@ -1,4 +1,5 @@
 import { createMockAnalysisService } from '../mock/mockAnalysisService';
+import { createHttpAnalysisService } from './httpService';
 import type { AnalysisService } from './service';
 
 export type { AnalysisService } from './service';
@@ -7,11 +8,10 @@ export { AnalysisError, type AnalysisErrorCode } from './errors';
 /**
  * Picks the data source for the app.
  *
- * Phase 1: there is no backend integration yet, so this always returns the
- * deterministic DEMO DATA service. When the FastAPI contract is agreed, add an
- * HTTP implementation of `AnalysisService` and select it here (for example via
- * a `VITE_API_BASE_URL` env variable). Nothing else in the UI should change.
+ * - `VITE_API_BASE_URL` set (e.g. `http://localhost:8000`): the real backend.
+ * - Otherwise: the deterministic DEMO DATA mock, so the UI works without a backend.
  */
-export function createAnalysisService(): AnalysisService {
-  return createMockAnalysisService();
+export function createAnalysisService(env: Pick<ImportMetaEnv, 'VITE_API_BASE_URL'> = import.meta.env): AnalysisService {
+  const baseUrl = env.VITE_API_BASE_URL?.trim();
+  return baseUrl ? createHttpAnalysisService({ baseUrl }) : createMockAnalysisService();
 }

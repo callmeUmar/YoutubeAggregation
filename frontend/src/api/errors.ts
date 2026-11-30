@@ -84,8 +84,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+/** By name, not `instanceof DOMException`: an abort can come from another realm (e.g. Node's fetch under jsdom). */
 export function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
 }
 
 export function toAnalysisError(error: unknown): AnalysisError {
