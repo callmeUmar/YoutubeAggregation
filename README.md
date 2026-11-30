@@ -24,10 +24,19 @@ curl http://localhost:8000/health
 # {"ok":true,"quotaUsedToday":0}
 ```
 
-Interactive API docs: http://localhost:8000/docs
+- Dashboard: http://localhost:5173
+- API docs: http://localhost:8000/docs
 
-The SQLite database lives in the `backend-data` Docker volume. It survives
-restarts. Delete it with `docker compose down -v`.
+The first analysis downloads the sentiment model, about 500 MB, and shows
+"Loading the sentiment model" while it does. Later starts reuse the copy in
+the `hf-cache` volume.
+
+The SQLite database lives in the `backend-data` volume. Both volumes survive
+restarts. `docker compose down -v` deletes them.
+
+The backend image installs CPU-only PyTorch, so no GPU is needed. The
+dashboard image bakes in `VITE_API_BASE_URL=http://localhost:8000`, the
+address the browser uses to reach the API.
 
 ### Getting an API key
 

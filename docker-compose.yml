@@ -1,3 +1,5 @@
+# Backend (FastAPI + sentiment model) on :8000, dashboard on :5173.
+#   docker compose up --build
 services:
   backend:
     build: .
@@ -7,14 +9,29 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - backend-data:/app/data
+      - backend-data:/app/data                 # SQLite DB
+      - hf-cache:/app/.cache/huggingface       # sentiment model (~500 MB, downloaded on first use)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 30s
+      interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 20s
+    stop_grace_period: 30s                     # lets a running job stop at its next batch
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: http://localhost:8000   # as seen from the browser, not from inside Docker
+    ports:
+      - "5173:80"                              # matches the backend's default CORS_ORIGINS
+    depends_on:
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   backend-data:
+  hf-cache:
