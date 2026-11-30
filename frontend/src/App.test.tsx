@@ -137,6 +137,33 @@ describe('demo analysis rendering', () => {
   });
 });
 
+describe('coverage notice', () => {
+  const withCoverage = (patch: (result: AnalysisResult) => AnalysisResult): AnalysisService => {
+    const base = createMockAnalysisService({ latencyMs: 0, now: () => NOW });
+    return { ...base, runAnalysis: async (request, options) => patch(await base.runAnalysis(request, options)) };
+  };
+  const notice = () => screen.queryByRole('note', { name: 'Partial data notice' });
+
+  it('is hidden when every coverage flag is clear', async () => {
+    const { user } = setup();
+    await analyze(user, '@creatorlab');
+    await screen.findByRole('heading', { name: /Creator Lab|creatorlab/i, level: 2 });
+    expect(notice()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['videoCapHit', (r: AnalysisResult) => ({ ...r, periods: { ...r.periods, B: { ...r.periods.B, videoCapHit: true } } })],
+    ['commentCapHitVideos', (r: AnalysisResult) => ({ ...r, periods: { ...r.periods, A: { ...r.periods.A, commentCapHitVideos: 2 } } })],
+    ['quotaLimited', (r: AnalysisResult) => ({ ...r, quotaLimited: true })],
+  ])('is shown when %s is set', async (_flag, patch) => {
+    const { user } = setup(withCoverage(patch));
+    await analyze(user, '@creatorlab');
+    expect(await screen.findByRole('note', { name: 'Partial data notice' })).toHaveTextContent(
+      'Partial data: video/comment limits or the daily quota were reached.',
+    );
+  });
+});
+
 describe('comment evidence', () => {
   it('shows matching comments with video links when a keyword is selected', async () => {
     const { user } = setup();

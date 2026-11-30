@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Date,
     Enum,
@@ -24,6 +25,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -79,6 +81,22 @@ class Channel(Base):
     videos: Mapped[list[Video]] = relationship(back_populates="channel", cascade="all, delete-orphan")
 
 
+class ChannelAlias(Base):
+    """A handle or legacy username that resolved to a channel.
+
+    Lets a repeated request (even one over the quota limit) resolve without an
+    API call, including handles that differ from the channel's current one.
+    """
+
+    __tablename__ = "channel_aliases"
+    __table_args__ = (CheckConstraint("kind IN ('handle', 'username')", name="kind"),)
+
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)  # "handle" | "username"
+    value: Mapped[str] = mapped_column(String(100), primary_key=True)  # lowercase, no "@"
+    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
 class Video(Base):
     __tablename__ = "videos"
     __table_args__ = (Index("ix_videos_channel_published", "channel_id", "published_at"),)
@@ -92,6 +110,9 @@ class Video(Base):
     # (e.g. "comments_disabled"). A skipped video never fails the whole request.
     skip_reason: Mapped[str | None] = mapped_column(String(64))
     comments_fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # A pass stopped at MAX_THREADS_PER_VIDEO: older threads were never stored.
+    # Sticky, because incremental passes never go back for them.
+    comments_capped: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 

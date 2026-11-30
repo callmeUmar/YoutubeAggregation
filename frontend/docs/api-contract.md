@@ -50,7 +50,14 @@ Conventions:
 them through search, which costs 100 quota units.
 
 **`groupBy`** is optional and defaults to `"videoPublishedAt"`. No other value
-is supported yet.
+is accepted for now.
+
+> **Planned after the prototype:** grouping by comment date
+> (`"commentPublishedAt"`). A comment would then belong to the period it was
+> *written* in, wherever its video falls. The backend already stores both
+> dates. Collection would need to change, though: it currently selects videos
+> by publish date. Until then, `"commentPublishedAt"` gets
+> `422 INVALID_REQUEST`.
 
 **Validation.** The backend repeats the frontend's checks. A request that
 fails any of them gets `422 INVALID_REQUEST`:
@@ -65,8 +72,10 @@ fails any of them gets `422 INVALID_REQUEST`:
 **What happens.**
 
 1. **The channel is resolved first, before responding.** This costs 0 quota
-   units if the channel is already stored and 1 unit otherwise. Errors at this
-   step are returned directly:
+   units if the channel is already stored and 1 unit otherwise. Every handle
+   and `/user/` name that resolved once is remembered. Repeating it costs 0
+   units and works even over the quota limit, including a handle the channel
+   no longer uses. Errors at this step are returned directly:
    - `404 INVALID_CHANNEL`
    - `429 QUOTA_EXHAUSTED`: the channel isn't stored and the quota is used up
    - `429 RATE_LIMITED`
@@ -159,8 +168,11 @@ full coverage:
 | Flag | Meaning |
 |---|---|
 | `videoCapHit` | More than 50 videos (`MAX_VIDEOS_PER_PERIOD`) were published in the period. Only the newest 50 were analyzed. |
-| `commentCapHitVideos` | Number of videos where only the newest 2,000 comment threads (`MAX_THREADS_PER_VIDEO`) were fetched. |
+| `commentCapHitVideos` | Number of videos where only the newest 2,000 comment threads (`MAX_THREADS_PER_VIDEO`) were fetched. This is stored per video, so it stays set when the comments come from the cache. |
 | `quotaLimited` | The daily quota's soft limit was reached during collection. Collection then used only data already stored, so some comments may be missing or older than the usual 24 h refresh. |
+
+When any of these is set, the dashboard shows "Partial data: video/comment limits or the
+daily quota were reached."
 
 ## 3. Evidence: `GET /analyses/{key}/comments`
 
@@ -272,7 +284,8 @@ internal code without choosing its wire code fails the backend tests.
    per-comment labels, so `analyze()` doesn't need to know about buckets. The
    JSON shape is the same either way.
 3. **Channel resolution.** IDs, handles and `/channel/`, `/@`, `/user/` URLs
-   are accepted, as sent. `/c/` URLs are rejected. Responses return `handle`
+   are accepted, as sent. `/c/` URLs are rejected. A handle or `/user/` name
+   that resolved once is stored, so repeating it needs no API call. Responses return `handle`
    **with** `@`. (The DB stores it lowercase without `@`.)
 4. **Date semantics.** UTC whole days, both ends included. A video published
    at `2026-03-01T02:00Z` belongs to 2026-03-01 for every viewer.
@@ -302,7 +315,8 @@ internal code without choosing its wire code fails the backend tests.
 
 ## 6. Changes from the draft (already applied to `src/api/`)
 
-- `GroupBy` is now only `'videoPublishedAt'`.
+- `GroupBy` is now only `'videoPublishedAt'`. `commentPublishedAt` is
+  planned after the prototype (see §1).
 - New fields:
   - `PeriodSummary.videoCapHit: boolean`
   - `PeriodSummary.commentCapHitVideos: number`
@@ -326,7 +340,4 @@ internal code without choosing its wire code fails the backend tests.
   - The `analyze()` interface. It must return per-comment labels and the
     terms each comment matched, so that keyword filters and keyword counts use
     the same rule.
-- **Frontend:**
-  - Show a coverage notice when `videoCapHit`, `commentCapHitVideos` or
-    `quotaLimited` is set.
-  - Add the HTTP `AnalysisService`.
+- **After the prototype:** `groupBy: "commentPublishedAt"` (see §1).

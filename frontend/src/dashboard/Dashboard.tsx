@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { AnalysisService } from '../api/service';
 import type { AnalysisResult } from '../api/types';
+import { Icon } from '../components/Icon';
 import { DemoTag } from '../components/SentimentBadge';
 import { SentimentComparisonChart } from './charts/SentimentComparisonChart';
 import { TrendChart } from './charts/TrendChart';
@@ -33,6 +34,12 @@ export function Dashboard({ result, service }: Props) {
   return (
     <div className="dashboard">
       {isDemo && <DemoBanner />}
+      {isPartial(result) && (
+        <p className="partial-notice" role="note" aria-label="Partial data notice">
+          <Icon name="alert" size={16} />
+          Partial data: video/comment limits or the daily quota were reached.
+        </p>
+      )}
 
       <header className="dashboard__header">
         <div>
@@ -67,6 +74,13 @@ export function Dashboard({ result, service }: Props) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Coverage flags from the backend: any of them means the numbers don't cover everything. */
+function isPartial({ periods, quotaLimited }: AnalysisResult): boolean {
+  return (
+    quotaLimited || Object.values(periods).some((p) => p.videoCapHit || p.commentCapHitVideos > 0)
   );
 }
 

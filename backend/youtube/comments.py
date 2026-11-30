@@ -45,6 +45,7 @@ def sync_video_comments(
     except (CommentsDisabled, VideoNotFound) as exc:
         result.skip_reason = exc.code
     video.skip_reason = result.skip_reason
+    video.comments_capped = bool(video.comments_capped) or result.cap_hit
     video.comments_fetched_at = now
     session.commit()
     return result
