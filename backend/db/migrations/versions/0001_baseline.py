@@ -8,6 +8,10 @@ Matches a Stage 1 `create_all` database exactly: same tables, columns,
 constraint names and indexes. Existing Stage 1 databases are NOT upgraded
 with this revision. They are marked with `alembic stamp 0001_baseline` and
 then upgraded from there.
+
+CHECK constraint names are wrapped in `op.f()`: they are already final, and
+without it Alembic applies the `ck_%(table_name)s_%(constraint_name)s`
+convention from `Base.metadata` a second time (`ck_analyses_ck_analyses_...`).
 """
 
 import sqlalchemy as sa
@@ -69,7 +73,7 @@ def upgrade() -> None:
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id", name="pk_comments"),
-        sa.CheckConstraint("like_count >= 0", name="ck_comments_like_count_non_negative"),
+        sa.CheckConstraint("like_count >= 0", name=op.f("ck_comments_like_count_non_negative")),
         sa.ForeignKeyConstraint(["video_id"], ["videos.id"], name="fk_comments_video_id_videos", ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
             ["parent_id"], ["comments.id"], name="fk_comments_parent_id_comments", ondelete="CASCADE"
@@ -93,14 +97,14 @@ def upgrade() -> None:
         sa.Column("result_json", sa.JSON(), nullable=True),
         *_timestamps(),
         sa.PrimaryKeyConstraint("key", name="pk_analyses"),
-        sa.CheckConstraint("progress >= 0 AND progress <= 100", name="ck_analyses_progress_range"),
-        sa.CheckConstraint("period_a_from <= period_a_to", name="ck_analyses_period_a_order"),
-        sa.CheckConstraint("period_b_from <= period_b_to", name="ck_analyses_period_b_order"),
+        sa.CheckConstraint("progress >= 0 AND progress <= 100", name=op.f("ck_analyses_progress_range")),
+        sa.CheckConstraint("period_a_from <= period_a_to", name=op.f("ck_analyses_period_a_order")),
+        sa.CheckConstraint("period_b_from <= period_b_to", name=op.f("ck_analyses_period_b_order")),
         sa.ForeignKeyConstraint(
             ["channel_id"], ["channels.id"], name="fk_analyses_channel_id_channels", ondelete="CASCADE"
         ),
-        sa.CheckConstraint(f"status IN ({ANALYSIS_STATUSES})", name="ck_analyses_analysis_status"),
-        sa.CheckConstraint(f"error_code IN ({ANALYSIS_ERROR_CODES})", name="ck_analyses_analysis_error_code"),
+        sa.CheckConstraint(f"status IN ({ANALYSIS_STATUSES})", name=op.f("ck_analyses_analysis_status")),
+        sa.CheckConstraint(f"error_code IN ({ANALYSIS_ERROR_CODES})", name=op.f("ck_analyses_analysis_error_code")),
     )
     op.create_index("ix_analyses_channel_id", "analyses", ["channel_id"])
     op.create_table(
@@ -109,7 +113,7 @@ def upgrade() -> None:
         sa.Column("units", sa.Integer(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("day", name="pk_quota_usage"),
-        sa.CheckConstraint("units >= 0", name="ck_quota_usage_units_non_negative"),
+        sa.CheckConstraint("units >= 0", name=op.f("ck_quota_usage_units_non_negative")),
     )
 
 
