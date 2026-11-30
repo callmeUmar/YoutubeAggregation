@@ -15,8 +15,8 @@ earlier draft proposal. Section 6 lists what changed from it.
   `API_ERROR_CODES` in the TypeScript files must match the backend.
 - **Not implemented yet:** the `/analyses` endpoints. `GET /health`, the
   contract models and the error envelope exist now.
-- Items marked **Pending (analysis)** need Muhammad to confirm them. None of
-  them changes a JSON shape.
+- Sentiment and keyword rules are decided (§5, items 2 and 6). They are
+  implemented in [`backend/analysis/`](../../backend/analysis/).
 
 Conventions:
 
@@ -280,9 +280,19 @@ internal code without choosing its wire code fails the backend tests.
 1. **Async vs sync.** Async: `POST /analyses`, then poll `GET /analyses/{key}`
    every 1–2 s.
 2. **Result schema.** Adopted as proposed, plus the coverage fields above.
-   *Pending (analysis):* the API should compute the trend buckets from
-   per-comment labels, so `analyze()` doesn't need to know about buckets. The
-   JSON shape is the same either way.
+   The API computes the trend buckets from per-comment labels.
+   - **Sentiment labels** come from `cardiffnlp/twitter-roberta-base-sentiment-latest`
+     (pinned revision), run on CPU in batches.
+   - The label is the argmax class: negative → `criticism`, neutral →
+     `neutral`, positive → `praise`. Each label is stored per comment with its
+     confidence and the model version. Only comments without a label for the
+     current version are sent to the model.
+   - Before labeling, the text is cleaned: URLs, video timestamps (`2:15`,
+     `1:02:33`) and HTML entities/tags are removed, `@mentions` become
+     `@user`, and emojis are kept. It is then truncated to the model's maximum
+     length (512 tokens).
+   - **Known limitation:** the model is English-only. Comments in other
+     languages are labeled anyway, with lower accuracy.
 3. **Channel resolution.** IDs, handles and `/channel/`, `/@`, `/user/` URLs
    are accepted, as sent. `/c/` URLs are rejected. A handle or `/user/` name
    that resolved once is stored, so repeating it needs no API call. Responses return `handle`
@@ -293,10 +303,16 @@ internal code without choosing its wire code fails the backend tests.
    days or shorter, otherwise 30-day blocks. Blocks start at the period's
    start, and the last one may be shorter.
 6. **Keywords.** `count` is the number of **comments** that mention the term,
-   not the number of occurrences. This is required for the evidence `total` to
-   equal the count shown. Each keyword carries per-sentiment counts.
-   *Pending (analysis):* tokenization, stop words, bigrams, and top-N per
-   period (the mock uses 10).
+   not the number of occurrences. Each keyword carries per-sentiment counts.
+   - **Candidate terms:** lowercase whole-word unigrams and bigrams. scikit-learn's
+     English stop words and a YouTube filler list (`video`, `videos`,
+     `first`, `lol`, `like`, `just`, …) are removed.
+   - **Selection:** at least 5 comments must mention a term. The top 10 per
+     period are kept, ordered by count, then alphabetically.
+   - **One rule for counts and evidence.** A single function,
+     `mentions(text, term)`, decides both a keyword's count and the
+     `keyword` filter on the evidence endpoint. So the count shown always
+     equals the evidence `total`, and a test checks this.
 7. **Replies.** Included in all counts. Each one is flagged `isReply: true`.
 8. **Sampling.** Reported by `videoCapHit` and `commentCapHitVideos` per
    period. There is no random sampling: caps keep the newest videos and
@@ -334,10 +350,4 @@ internal code without choosing its wire code fails the backend tests.
 
 ## 7. Still open
 
-- **Analysis (Muhammad):**
-  - Confirm the labels are exactly `praise | neutral | criticism`.
-  - Keyword tokenization, stop words, bigrams, and top-N.
-  - The `analyze()` interface. It must return per-comment labels and the
-    terms each comment matched, so that keyword filters and keyword counts use
-    the same rule.
 - **After the prototype:** `groupBy: "commentPublishedAt"` (see §1).

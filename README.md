@@ -5,9 +5,9 @@ how comment sentiment and top keywords changed between the two ranges. No
 generative AI is used: every number is a count of labeled comments, and every
 number links to the real comments behind it.
 
-This repo holds the **backend and data layer** (FastAPI + SQLAlchemy). Analysis
-(sentiment and keywords) and the React dashboard are owned by teammates. They
-plug in through `backend/analysis_stub/` and the HTTP API.
+This repo holds the backend (FastAPI + SQLAlchemy), the comment analysis
+(`backend/analysis/`: a sentiment model and keywords) and the React dashboard
+(`frontend/`, which talks to the backend over HTTP).
 
 > Status: **Stage 2 (data collection)**. The schema, `GET /health` and YouTube
 > data collection are in place. `/analyses` and rate limiting come in later stages.
@@ -43,7 +43,8 @@ Requires Python 3.11+.
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt        # app + tests (no ML stack)
+pip install -r requirements-analysis.txt   # sentiment model (torch, transformers), needed to run analyses
 cp .env.example .env
 uvicorn backend.api.main:create_app --factory --reload
 ```
@@ -58,6 +59,10 @@ Tests use throwaway SQLite databases. They **never** call the live YouTube API:
 outbound network access is blocked in `tests/conftest.py`. A fake client
 (`tests/fakes.py`) serves saved API responses from `fixtures/` and records every
 call, so tests can check exactly which requests were made.
+
+The sentiment model is never loaded in tests: `torch` and `transformers` imports
+are blocked in `tests/conftest.py`, and tests use a fake labeler
+(`tests/fake_labeler.py`). `pip install -r requirements-dev.txt` is enough to run them.
 
 ## Configuration
 
@@ -80,10 +85,11 @@ backend/
   api/            FastAPI app factory, routes, Pydantic schemas (camelCase JSON)
   youtube/        YouTube Data API client, quota meter, channel/video/comment sync
   db/             SQLAlchemy models, session, quota bookkeeping
-  analysis_stub/  analyze(comments, periods) -> dict contract  (Stage 3)
+  analysis/       Sentiment labels (RoBERTa, CPU), keywords + mentions(), label storage, evaluation
   config.py       Settings loaded from env / .env
   periods.py      Period model (inclusive whole days, UTC)
-fixtures/         Saved YouTube API responses used by tests
+eval/             Hand-label sample export and model-vs-VADER evaluation scripts
+fixtures/         Saved YouTube API responses and contract example payloads used by tests
 tests/
 Dockerfile, docker-compose.yml
 ```
@@ -163,13 +169,82 @@ python -m backend.youtube @somechannel 2026-01-01:2026-01-31 2026-02-01:2026-02-
 
 It prints the collection report as JSON.
 
+## Analysis
+
+Code: `backend/analysis/`. Everything is a count of labeled comments; no
+generative AI is involved.
+
+**Sentiment.** `label_comments(comments)` returns `{id, label, confidence}`
+for each comment.
+
+- **Model:** [`cardiffnlp/twitter-roberta-base-sentiment-latest`](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest)
+  at a pinned revision, on CPU, in batches of 32 (`SENTIMENT_BATCH_SIZE`).
+  It loads lazily, once per process. The first load downloads about 500 MB
+  into the Hugging Face cache, which is a volume in Docker.
+- **Label:** the argmax class: negative → criticism, neutral → neutral,
+  positive → praise. Confidence is that class's softmax probability.
+- **Cleaning:** removes URLs, video timestamps (`2:15`, `1:02:33`) and HTML
+  entities/tags, and replaces `@mentions` with `@user`. Emojis are kept. Text
+  is truncated to 512 tokens.
+- **Storage:** labels go in `comment_labels` with the model version, for
+  example `…sentiment-latest@3216a57+clean1`. A comment is only sent to the
+  model if it has no label for the current version. Changing the model, its
+  revision or the cleaning bumps the version.
+- **Known limitation:** the model is English-only. Other languages are
+  labeled anyway, with lower accuracy.
+
+Check the model without YouTube or a database:
+
+```bash
+pip install -r requirements-analysis.txt
+python -m backend.analysis "Great video!" "The audio keeps cutting out"
+```
+
+**Keywords.** `extract_keywords(comments)` returns `{term, commentIds}`.
+
+- Terms are lowercase whole-word unigrams and bigrams.
+- scikit-learn's English stop words are removed (vendored, so the API doesn't
+  need sklearn), plus a YouTube filler list (`video`, `first`, `lol`, `like`,
+  `just`, …).
+- At least 5 comments must mention a term. The top 10 per period are kept.
+  `count` is the number of comments that mention the term.
+- `mentions(text, term)` is the single rule for "this comment mentions this
+  term". It is used both to count keywords and for the evidence filter, so a
+  count on the dashboard always equals the number of comments behind it.
+
+### Evaluation
+
+1. Export 100 random stored comments for hand-labeling. This writes
+   `eval/labels.csv`, which is git-ignored because it holds real comment text:
+
+   ```bash
+   python eval/label_sample.py
+   ```
+2. Fill in the `label` column with `praise`, `neutral` or `criticism`. Leave a
+   row blank to skip it.
+3. Score the model and the VADER baseline:
+
+   ```bash
+   pip install -r requirements-eval.txt
+   python eval/evaluate.py --update-readme
+   ```
+
+   This reports accuracy, per-class precision/recall and confusion matrices,
+   and writes them below.
+
+<!-- eval:start -->
+_Not run yet: it needs hand labels from step 2._
+<!-- eval:end -->
+
 ## Data model
 
 | Table         | Key             | Notes |
 |---------------|-----------------|-------|
 | `channels`    | `id` (`UC…`)    | `handle` (lowercase, no `@`), `uploads_playlist_id`, `last_refreshed_at` and `synced_from` (for the 24-hour refresh rule) |
-| `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at` |
+| `channel_aliases` | `kind`, `value` | Every handle or `/user/` name that resolved to a channel, so repeats need no API call |
+| `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at`, `comments_capped` (thread cap hit, so stored comments are partial) |
 | `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `author_name` (YouTube display name; NULL for comments stored before it existed), `like_count`, **`published_at`** |
+| `comment_labels` | `comment_id`, `model_version` | Sentiment `label` + `confidence` per comment and model version; reused across analyses |
 | `analyses`    | `key`           | Deterministic hash of channel + both periods; the periods themselves, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100, `step`, `error_code`, `error_message`, `result_json`, `updated_at` |
 | `quota_usage` | `day`           | Units spent per Pacific-time quota day |
 
@@ -183,7 +258,6 @@ Design notes:
 - Enums are stored as `VARCHAR` with a `CHECK` constraint, not native enums.
   The same schema therefore runs on SQLite (dev) and Postgres.
 - Foreign keys are enforced on SQLite too (`PRAGMA foreign_keys=ON`).
-# YoutubeAggregation
 
 ## Database migrations
 

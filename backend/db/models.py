@@ -20,6 +20,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -150,6 +151,26 @@ class Comment(Base):
     @property
     def is_reply(self) -> bool:
         return self.parent_id is not None
+
+
+class CommentLabel(Base):
+    """A comment's sentiment label under one model version (see backend.analysis.sentiment).
+
+    Labels are reused by every analysis that includes the comment; only comments
+    without a label for the current version are sent to the model.
+    """
+
+    __tablename__ = "comment_labels"
+    __table_args__ = (
+        CheckConstraint("label IN ('praise', 'neutral', 'criticism')", name="label"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+    )
+
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), primary_key=True)
+    model_version: Mapped[str] = mapped_column(String(128), primary_key=True)
+    label: Mapped[str] = mapped_column(String(16))
+    confidence: Mapped[float] = mapped_column(Float)
+    labeled_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class Analysis(Base):
