@@ -1,0 +1,15 @@
+[project]
+name = "youtube-comment-analyzer-backend"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Backend and data layer for the YouTube Channel Comment Analyzer."
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+filterwarnings = ["error::DeprecationWarning:backend.*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

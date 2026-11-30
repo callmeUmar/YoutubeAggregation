@@ -1,0 +1,75 @@
+{
+  "kind": "youtube#commentThreadListResponse",
+  "etag": "tp",
+  "pageInfo": {
+    "totalResults": 2,
+    "resultsPerPage": 100
+  },
+  "items": [
+    {
+      "kind": "youtube#commentThread",
+      "etag": "t-UgxFeb4",
+      "id": "UgxFeb4",
+      "snippet": {
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "videoId": "vidFeb2026a",
+        "topLevelComment": {
+          "kind": "youtube#comment",
+          "etag": "c-UgxFeb4",
+          "id": "UgxFeb4",
+          "snippet": {
+            "channelId": "UCabcdefghijklmnopqrstuv",
+            "videoId": "vidFeb2026a",
+            "textDisplay": "Came back to watch again",
+            "textOriginal": "Came back to watch again",
+            "authorDisplayName": "@viewer",
+            "authorChannelId": {
+              "value": "UCviewer000000000000000x"
+            },
+            "canRate": true,
+            "viewerRating": "none",
+            "likeCount": 1,
+            "publishedAt": "2026-03-01T10:00:00Z",
+            "updatedAt": "2026-03-01T10:00:00Z"
+          }
+        },
+        "canReply": true,
+        "totalReplyCount": 0,
+        "isPublic": true
+      }
+    },
+    {
+      "kind": "youtube#commentThread",
+      "etag": "t-UgxFeb3",
+      "id": "UgxFeb3",
+      "snippet": {
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "videoId": "vidFeb2026a",
+        "topLevelComment": {
+          "kind": "youtube#comment",
+          "etag": "c-UgxFeb3",
+          "id": "UgxFeb3",
+          "snippet": {
+            "channelId": "UCabcdefghijklmnopqrstuv",
+            "videoId": "vidFeb2026a",
+            "textDisplay": "Love the new format, very helpful",
+            "textOriginal": "Love the new format, very helpful",
+            "authorDisplayName": "@viewer",
+            "authorChannelId": {
+              "value": "UCviewer000000000000000x"
+            },
+            "canRate": true,
+            "viewerRating": "none",
+            "likeCount": 6,
+            "publishedAt": "2026-02-25T10:00:00Z",
+            "updatedAt": "2026-02-25T10:00:00Z"
+          }
+        },
+        "canReply": true,
+        "totalReplyCount": 0,
+        "isPublic": true
+      }
+    }
+  ],
+  "nextPageToken": "THREADS2"
+}

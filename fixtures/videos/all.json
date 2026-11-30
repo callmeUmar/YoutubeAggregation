@@ -1,0 +1,117 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "va",
+  "pageInfo": {
+    "totalResults": 6,
+    "resultsPerPage": 6
+  },
+  "items": [
+    {
+      "kind": "youtube#video",
+      "etag": "v-vidMar2026a",
+      "id": "vidMar2026a",
+      "snippet": {
+        "publishedAt": "2026-03-20T15:00:00Z",
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "title": "March video",
+        "description": "",
+        "channelTitle": "Example Channel"
+      },
+      "statistics": {
+        "viewCount": "1000",
+        "likeCount": "50",
+        "favoriteCount": "0",
+        "commentCount": "12"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "v-vidFeb2026a",
+      "id": "vidFeb2026a",
+      "snippet": {
+        "publishedAt": "2026-02-15T15:00:00Z",
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "title": "February video",
+        "description": "",
+        "channelTitle": "Example Channel"
+      },
+      "statistics": {
+        "viewCount": "1000",
+        "likeCount": "50",
+        "favoriteCount": "0",
+        "commentCount": "130"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "v-vidJan2026a",
+      "id": "vidJan2026a",
+      "snippet": {
+        "publishedAt": "2026-01-20T15:00:00Z",
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "title": "January video (comments off)",
+        "description": "",
+        "channelTitle": "Example Channel"
+      },
+      "statistics": {
+        "viewCount": "1000",
+        "likeCount": "50",
+        "favoriteCount": "0"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "v-vidDec2025a",
+      "id": "vidDec2025a",
+      "snippet": {
+        "publishedAt": "2025-12-10T15:00:00Z",
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "title": "December video",
+        "description": "",
+        "channelTitle": "Example Channel"
+      },
+      "statistics": {
+        "viewCount": "1000",
+        "likeCount": "50",
+        "favoriteCount": "0",
+        "commentCount": "40"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "v-vidNov2025a",
+      "id": "vidNov2025a",
+      "snippet": {
+        "publishedAt": "2025-11-01T15:00:00Z",
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "title": "November video",
+        "description": "",
+        "channelTitle": "Example Channel"
+      },
+      "statistics": {
+        "viewCount": "1000",
+        "likeCount": "50",
+        "favoriteCount": "0",
+        "commentCount": "33"
+      }
+    },
+    {
+      "kind": "youtube#video",
+      "etag": "v-vidOct2025a",
+      "id": "vidOct2025a",
+      "snippet": {
+        "publishedAt": "2025-10-01T15:00:00Z",
+        "channelId": "UCabcdefghijklmnopqrstuv",
+        "title": "October video",
+        "description": "",
+        "channelTitle": "Example Channel"
+      },
+      "statistics": {
+        "viewCount": "1000",
+        "likeCount": "50",
+        "favoriteCount": "0",
+        "commentCount": "8"
+      }
+    }
+  ]
+}

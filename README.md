@@ -9,8 +9,8 @@ This repo holds the **backend and data layer** (FastAPI + SQLAlchemy). Analysis
 (sentiment and keywords) and the React dashboard are owned by teammates. They
 plug in through `backend/analysis_stub/` and the HTTP API.
 
-> Status: **Stage 1 (setup)**. Database schema and `GET /health` are in place.
-> Data collection, `/analyses` and rate limiting come in later stages.
+> Status: **Stage 2 (data collection)**. The schema, `GET /health` and YouTube
+> data collection are in place. `/analyses` and rate limiting come in later stages.
 
 ## Quick start (Docker)
 
@@ -54,9 +54,10 @@ uvicorn backend.api.main:create_app --factory --reload
 pytest
 ```
 
-Tests use an in-memory SQLite database. They **never** call the live YouTube
-API. Outbound network access is blocked in `tests/conftest.py`, and recorded API
-responses go in `fixtures/`.
+Tests use throwaway SQLite databases. They **never** call the live YouTube API:
+outbound network access is blocked in `tests/conftest.py`. A fake client
+(`tests/fakes.py`) serves saved API responses from `fixtures/` and records every
+call, so tests can check exactly which requests were made.
 
 ## Configuration
 
@@ -68,16 +69,20 @@ All settings are environment variables, read from `.env` (see `.env.example`).
 | `DATABASE_URL`     | `sqlite:///./data/app.db`                       | SQLAlchemy URL; Docker overrides it to a path inside the volume    |
 | `CORS_ORIGINS`     | `["http://localhost:5173","http://localhost:3000"]` | Browser origins allowed to call the API                        |
 | `QUOTA_SOFT_LIMIT` | `8000`                                          | Above this many units in one Pacific-time day, serve cached data only |
+| `CHANNEL_REFRESH_HOURS` | `24`                                       | Re-list a channel's uploads, or re-fetch a video's comments, at most this often |
+| `MAX_VIDEOS_PER_PERIOD` | `50`                                       | Newest videos taken per period                                     |
+| `MAX_THREADS_PER_VIDEO` | `2000`                                     | Comment threads fetched per video per request                      |
 
 ## Repository layout
 
 ```
 backend/
   api/            FastAPI app factory, routes, Pydantic schemas (camelCase JSON)
-  youtube/        YouTube Data API client                      (Stage 2)
+  youtube/        YouTube Data API client, quota meter, channel/video/comment sync
   db/             SQLAlchemy models, session, quota bookkeeping
   analysis_stub/  analyze(comments, periods) -> dict contract  (Stage 3)
   config.py       Settings loaded from env / .env
+  periods.py      Period model (inclusive whole days, UTC)
 fixtures/         Saved YouTube API responses used by tests
 tests/
 Dockerfile, docker-compose.yml
@@ -95,11 +100,66 @@ Dockerfile, docker-compose.yml
 **quota day**. The quota day resets at midnight Pacific time
 (`America/Los_Angeles`, DST-aware). Every API call costs 1 unit.
 
+## Data collection
+
+Only the official YouTube Data API v3 is used. Nothing is scraped and no
+videos are downloaded.
+
+1. **Resolve the channel** from a channel ID, `@handle` or URL
+   (`/channel/UC…`, `/@handle`, `/user/name`). A channel already stored costs 0
+   units. Otherwise `channels.list` is called, with `forHandle` for handles.
+   `/c/` custom URLs are rejected: the API can only resolve them through search,
+   which costs 100 units.
+2. **List videos** from the channel's uploads playlist (`playlistItems.list`,
+   50 per page, newest first). Paging stops once a page reaches videos older
+   than the earliest period start. `videos.list` then gets details for the
+   videos in range.
+3. **Pick videos**: each period takes its 50 newest videos by publish date.
+   Periods are whole days, `to` included, in UTC.
+4. **Fetch comments** for each selected video. `commentThreads.list` runs with
+   `order=time` and 100 per page, following `nextPageToken`. If a thread has
+   more replies than the 5 included, they are fetched with
+   `comments.list(parentId=…)`. Comment text is stored as `textOriginal`
+   (plain text).
+
+**Caching and refresh.** A channel's uploads are re-listed at most once every 24
+hours, unless a request needs videos older than any previous sync. Each video's
+comments are refreshed at most once every 24 hours. A refresh is incremental:
+it stops at the first comment thread already stored.
+
+Limitation: new replies on threads that are already stored are not picked up.
+
+**Caps.** At most 50 videos per period and 2,000 threads per video per request.
+The collection report lists every cap that was hit.
+
+**Quota.** Every API call costs 1 unit and is logged with the day's running
+total. Units are counted per Pacific-time day and committed before the call,
+because failed calls cost quota too. At 8,000 units the collector stops calling
+the API. It finishes with the data already stored and sets
+`quotaExhausted: true` in the report.
+
+**Comments disabled.** Such a video is skipped with `skip_reason =
+"comments_disabled"` and listed in the report. It does not fail the request.
+
+**Partial failures.** Data is committed page by page, so anything fetched
+before a failure is kept. If a video's first pass is interrupted, the next pass
+re-pages it fully and skips threads already stored, so no gap is left.
+
+### Trying it against the live API
+
+This command spends real quota (about 10–200 units, depending on the channel):
+
+```bash
+python -m backend.youtube @somechannel 2026-01-01:2026-01-31 2026-02-01:2026-02-28
+```
+
+It prints the collection report as JSON.
+
 ## Data model
 
 | Table         | Key             | Notes |
 |---------------|-----------------|-------|
-| `channels`    | `id` (`UC…`)    | `handle` (lowercase, no `@`), `uploads_playlist_id`, `last_refreshed_at` (for the 24-hour refresh rule) |
+| `channels`    | `id` (`UC…`)    | `handle` (lowercase, no `@`), `uploads_playlist_id`, `last_refreshed_at` and `synced_from` (for the 24-hour refresh rule) |
 | `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at` |
 | `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `like_count`, **`published_at`** |
 | `analyses`    | `key`           | Deterministic hash of channel + both periods; the periods themselves, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100, `step`, `error_code`, `error_message`, `result_json`, `updated_at` |

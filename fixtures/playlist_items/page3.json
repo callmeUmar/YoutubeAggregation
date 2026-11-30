@@ -1,0 +1,20 @@
+{
+  "kind": "youtube#playlistItemListResponse",
+  "etag": "p3",
+  "prevPageToken": "PAGE2",
+  "pageInfo": {
+    "totalResults": 7,
+    "resultsPerPage": 50
+  },
+  "items": [
+    {
+      "kind": "youtube#playlistItem",
+      "etag": "pl5",
+      "id": "PLI5",
+      "contentDetails": {
+        "videoId": "vidOct2025a",
+        "videoPublishedAt": "2025-10-01T15:00:00Z"
+      }
+    }
+  ]
+}
