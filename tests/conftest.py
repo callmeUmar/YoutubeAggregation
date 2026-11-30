@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.api.main import create_app
 from backend.config import Settings
-from backend.db.session import init_db, make_engine, make_session_factory
+from backend.db.migrate import run_migrations
+from backend.db.session import make_engine, make_session_factory
 from tests.fakes import FakeYouTubeApi
 
 
@@ -52,7 +53,7 @@ def session_factory(tmp_path: Path) -> Iterator[sessionmaker[Session]]:
     real transaction isolation and locking, as in production.
     """
     engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
-    init_db(engine)
+    run_migrations(engine)
     yield make_session_factory(engine)
     engine.dispose()
 

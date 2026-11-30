@@ -11,7 +11,8 @@ import sys
 from datetime import date
 
 from backend.config import get_settings
-from backend.db.session import init_db, make_engine, make_session_factory
+from backend.db.migrate import run_migrations
+from backend.db.session import make_engine, make_session_factory
 from backend.periods import Period
 from backend.youtube.channels import resolve_channel
 from backend.youtube.client import GoogleYouTubeApi
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = get_settings()
     engine = make_engine(settings.database_url)
-    init_db(engine)
+    run_migrations(engine)
     factory = make_session_factory(engine)
     api = MeteredYouTubeApi(GoogleYouTubeApi(settings.youtube_api_key), factory, settings.quota_soft_limit)
     with factory() as session:

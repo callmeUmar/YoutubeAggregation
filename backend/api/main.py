@@ -11,7 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.routes import health
 from backend.config import Settings, get_settings
-from backend.db.session import init_db, make_engine, make_session_factory
+from backend.db.migrate import run_migrations
+from backend.db.session import make_engine, make_session_factory
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -21,7 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = make_engine(settings.database_url)
-        init_db(engine)
+        run_migrations(engine)
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
         yield

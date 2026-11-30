@@ -9,6 +9,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+COPY alembic.ini ./
 COPY backend ./backend
 
 # Run as a non-root user; /app/data holds the SQLite file (mounted as a volume).

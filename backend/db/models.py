@@ -117,6 +117,7 @@ class Comment(Base):
     video_id: Mapped[str] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"))
     text: Mapped[str] = mapped_column(Text)
+    author_name: Mapped[str | None] = mapped_column(String(255))  # YouTube authorDisplayName
     like_count: Mapped[int] = mapped_column(Integer, default=0)
     published_at: Mapped[datetime] = mapped_column(UTCDateTime())
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
