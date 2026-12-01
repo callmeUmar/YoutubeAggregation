@@ -1,6 +1,6 @@
 """Custom column types that behave identically on SQLite and Postgres."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime
 from sqlalchemy.engine import Dialect
@@ -23,7 +23,7 @@ class UTCDateTime(TypeDecorator[datetime]):
             return None
         if value.tzinfo is None:
             raise ValueError("UTCDateTime requires a timezone-aware datetime")
-        utc = value.astimezone(timezone.utc)
+        utc = value.astimezone(UTC)
         # SQLite stores the raw value; strip tzinfo so it sorts lexically as UTC.
         return utc.replace(tzinfo=None) if dialect.name == "sqlite" else utc
 
@@ -31,10 +31,10 @@ class UTCDateTime(TypeDecorator[datetime]):
         if value is None:
             return None
         if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 def utcnow() -> datetime:
     """Current time as an aware UTC datetime."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)

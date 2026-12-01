@@ -11,7 +11,7 @@ the last item's (likeCount, publishedAt, id).
 
 import base64
 import json
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import Select, and_, func, or_, select
@@ -19,7 +19,15 @@ from sqlalchemy.orm import Session
 
 from backend.analysis.keywords import mentions, normalize_term
 from backend.api.errors import ApiError
-from backend.api.schemas import ApiErrorCode, CommentEvidence, CommentPage, CommentQuery, VideoRef, comment_url, video_url
+from backend.api.schemas import (
+    ApiErrorCode,
+    CommentEvidence,
+    CommentPage,
+    CommentQuery,
+    VideoRef,
+    comment_url,
+    video_url,
+)
 from backend.db.models import AnalysisComment, Comment, Video
 
 ORDER = (Comment.like_count.desc(), Comment.published_at.desc(), Comment.id.asc())
@@ -57,7 +65,7 @@ def _is_after(row: Any, cursor: Cursor) -> bool:
 
 
 def _day_start(day: Any) -> datetime:
-    return datetime.combine(day, time.min, tzinfo=timezone.utc)
+    return datetime.combine(day, time.min, tzinfo=UTC)
 
 
 def _filtered(statement: Select[Any], key: str, query: CommentQuery) -> Select[Any]:

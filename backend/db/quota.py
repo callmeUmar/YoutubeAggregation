@@ -4,7 +4,7 @@ The YouTube quota day resets at midnight Pacific time (America/Los_Angeles,
 DST-aware), so usage is bucketed by the Pacific calendar date, not the UTC date.
 """
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -28,7 +28,7 @@ def quota_day(now: datetime | None = None) -> date:
 def next_quota_reset(now: datetime | None = None) -> datetime:
     """When the current quota day ends: the next midnight Pacific time, in UTC."""
     tomorrow = quota_day(now) + timedelta(days=1)
-    return datetime.combine(tomorrow, time.min, tzinfo=PACIFIC).astimezone(timezone.utc)
+    return datetime.combine(tomorrow, time.min, tzinfo=PACIFIC).astimezone(UTC)
 
 
 def units_used_today(session: Session, now: datetime | None = None) -> int:
