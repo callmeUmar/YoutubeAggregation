@@ -3,6 +3,8 @@
   "status": "done",
   "progress": 100,
   "step": "Done",
+  "phase": "keywords",
+  "commentsFound": 5972,
   "error": null,
   "result": {
     "key": "ca6139eed42d4ad1ae52ce4047d3034fddc337ae5fd27655c8156023ad87f931",
@@ -19,21 +21,37 @@
     "periods": {
       "A": {
         "period": "A",
-        "range": { "start": "2026-05-16", "end": "2026-08-13" },
+        "range": {
+          "start": "2026-05-16",
+          "end": "2026-08-13"
+        },
         "videoCount": 37,
         "videosSkipped": 3,
         "commentCount": 3122,
-        "sentiment": { "praise": 1737, "neutral": 732, "criticism": 653 },
+        "likeCount": 12800,
+        "sentiment": {
+          "praise": 1737,
+          "neutral": 732,
+          "criticism": 653
+        },
         "videoCapHit": false,
         "commentCapHitVideos": 1
       },
       "B": {
         "period": "B",
-        "range": { "start": "2026-08-14", "end": "2026-11-11" },
+        "range": {
+          "start": "2026-08-14",
+          "end": "2026-11-11"
+        },
         "videoCount": 50,
         "videosSkipped": 0,
         "commentCount": 2850,
-        "sentiment": { "praise": 1600, "neutral": 700, "criticism": 550 },
+        "likeCount": 21924,
+        "sentiment": {
+          "praise": 1600,
+          "neutral": 700,
+          "criticism": 550
+        },
         "videoCapHit": true,
         "commentCapHitVideos": 0
       }
@@ -46,7 +64,11 @@
         "end": "2026-05-22",
         "videoCount": 3,
         "commentCount": 241,
-        "sentiment": { "praise": 150, "neutral": 52, "criticism": 39 }
+        "sentiment": {
+          "praise": 150,
+          "neutral": 52,
+          "criticism": 39
+        }
       },
       {
         "period": "B",
@@ -55,12 +77,36 @@
         "end": "2026-08-20",
         "videoCount": 2,
         "commentCount": 180,
-        "sentiment": { "praise": 100, "neutral": 50, "criticism": 30 }
+        "sentiment": {
+          "praise": 100,
+          "neutral": 50,
+          "criticism": 30
+        }
       }
     ],
     "keywords": {
-      "A": [{ "term": "audio", "count": 175, "sentiment": { "praise": 90, "neutral": 40, "criticism": 45 } }],
-      "B": [{ "term": "lighting", "count": 120, "sentiment": { "praise": 70, "neutral": 30, "criticism": 20 } }]
+      "A": [
+        {
+          "term": "audio",
+          "count": 175,
+          "sentiment": {
+            "praise": 90,
+            "neutral": 40,
+            "criticism": 45
+          }
+        }
+      ],
+      "B": [
+        {
+          "term": "lighting",
+          "count": 120,
+          "sentiment": {
+            "praise": 70,
+            "neutral": 30,
+            "criticism": 20
+          }
+        }
+      ]
     },
     "quotaLimited": false
   }

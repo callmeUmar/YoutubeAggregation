@@ -12,7 +12,7 @@ import './App.css';
 const Dashboard = lazy(() => import('./dashboard/Dashboard').then((m) => ({ default: m.Dashboard })));
 
 const DEFAULT_PRESET_DAYS = 90;
-const RENDERING = { status: 'done', progress: 100, step: 'Preparing charts' } as const;
+const RENDERING = { status: 'done', progress: 100, step: 'Preparing charts', phase: 'keywords', commentsFound: null } as const;
 const DEMO_CHANNELS = [DEMO_SUCCESS_CHANNEL, ...Object.keys(DEMO_ERROR_CHANNELS)];
 
 interface AppProps {

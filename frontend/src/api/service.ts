@@ -5,6 +5,8 @@ import type {
   CommentFilter,
   CommentPage,
   DataSource,
+  VideoRequest,
+  VideoSummary,
 } from './types';
 
 export interface RunAnalysisOptions {
@@ -29,6 +31,8 @@ export interface RequestOptions {
  */
 export interface AnalysisService {
   readonly source: DataSource;
+  /** `GET /videos`: the videos an analysis of these periods would use, period A first, oldest first. */
+  listVideos(request: VideoRequest, options?: RequestOptions): Promise<VideoSummary[]>;
   runAnalysis(request: AnalysisRequest, options?: RunAnalysisOptions): Promise<AnalysisResult>;
   getComments(key: string, filter: CommentFilter, options?: RequestOptions): Promise<CommentPage>;
 }

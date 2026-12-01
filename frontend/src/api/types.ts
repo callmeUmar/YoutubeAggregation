@@ -16,6 +16,14 @@ export type Sentiment = (typeof SENTIMENTS)[number];
 export const PERIOD_IDS = ['A', 'B'] as const;
 export type PeriodId = (typeof PERIOD_IDS)[number];
 
+/**
+ * The part of an analysis job that is running (or ran last): finding videos,
+ * reading their comments and replies, reading the mood of each comment,
+ * finding what people talk about. In this order.
+ */
+export const PHASES = ['videos', 'comments', 'mood', 'keywords'] as const;
+export type Phase = (typeof PHASES)[number];
+
 /** Inclusive calendar-date range. Both ends are ISO `YYYY-MM-DD`. */
 export interface DateRange {
   start: string;
@@ -40,6 +48,25 @@ export interface AnalysisRequest {
   periodA: DateRange;
   periodB: DateRange;
   groupBy: GroupBy;
+  /** Videos (from `listVideos`) the viewer unticked. Part of the analysis key. */
+  excludedVideoIds?: string[];
+}
+
+/** Query for `GET /videos`: the channel and periods of a future analysis. */
+export interface VideoRequest {
+  channel: string;
+  periodA: DateRange;
+  periodB: DateRange;
+}
+
+/** A video an analysis of these periods would use (the newest 50 per period). */
+export interface VideoSummary {
+  id: string;
+  title: string;
+  publishedAt: string;
+  /** YouTube's thumbnail; null for the demo mock's made-up videos (the UI draws a tile). */
+  thumbnailUrl: string | null;
+  period: PeriodId;
 }
 
 /** Where the numbers came from. The UI labels anything but `youtube` as demo data. */
@@ -64,6 +91,8 @@ export interface PeriodSummary {
   videosSkipped: number;
   /** Comments analyzed. Always equals the sum of `sentiment`. */
   commentCount: number;
+  /** Sum of likes on those comments; likes per comment = likeCount / commentCount. */
+  likeCount: number;
   sentiment: SentimentCounts;
   /**
    * More videos were published in the range than the backend's per-period cap
@@ -127,6 +156,10 @@ export interface AnalysisProgress {
   progress: number;
   /** Human-readable step, e.g. "Fetching comments". */
   step: string | null;
+  /** The part running now (or reached last); null while queued. */
+  phase: Phase | null;
+  /** Comments collected so far (live while reading comments); null until known. */
+  commentsFound: number | null;
 }
 
 /** Response of `POST /analyses` and `GET /analyses/{key}`. */

@@ -141,3 +141,78 @@ describe('mock analysis service', () => {
     await expect(makeService().getComments('missing', {})).rejects.toBeInstanceOf(AnalysisError);
   });
 });
+
+describe('mock: videos, exclusions, likes and phases (same additions as the backend)', () => {
+  const videoRequest = { channel: request.channel, periodA: request.periodA, periodB: request.periodB };
+
+  it('lists the videos the analysis uses: period A first, oldest first, no thumbnails', async () => {
+    const service = makeService();
+    const videos = await service.listVideos(videoRequest);
+    const result = await service.runAnalysis(request);
+
+    expect(videos.length).toBeGreaterThan(0);
+    expect(videos.every((v) => v.thumbnailUrl === null)).toBe(true);
+    const periods = videos.map((v) => v.period);
+    expect(periods).toEqual([...periods].sort());
+    for (const period of PERIOD_IDS) {
+      const inPeriod = videos.filter((v) => v.period === period);
+      expect(inPeriod.map((v) => v.publishedAt)).toEqual(inPeriod.map((v) => v.publishedAt).sort());
+      const summary = result.periods[period];
+      expect(inPeriod).toHaveLength(summary.videoCount + summary.videosSkipped);
+    }
+  });
+
+  it('leaves excluded videos out, under a key of their own', async () => {
+    const service = makeService();
+    const videos = await service.listVideos(videoRequest);
+    const full = await service.runAnalysis(request);
+    const dropped = videos.filter((v) => v.period === 'B').slice(0, 2).map((v) => v.id);
+
+    const narrowed = await service.runAnalysis({ ...request, excludedVideoIds: dropped });
+
+    expect(narrowed.key).not.toBe(full.key);
+    const total = (r: typeof full) => r.periods.B.videoCount + r.periods.B.videosSkipped;
+    expect(total(narrowed)).toBe(total(full) - 2);
+    const page = await service.getComments(narrowed.key, { period: 'B', limit: 100 });
+    expect(page.items.every((c) => !dropped.includes(c.video.id))).toBe(true);
+    const sameSelection = await service.runAnalysis({ ...request, excludedVideoIds: [...dropped].reverse() });
+    expect(sameSelection.key).toBe(narrowed.key);
+  });
+
+  it('sums comment likes per period', async () => {
+    const service = makeService();
+    const result = await service.runAnalysis(request);
+    for (const period of PERIOD_IDS) {
+      let likes = 0;
+      let cursor: string | null = null;
+      do {
+        const page = await service.getComments(result.key, { period, cursor, limit: 100 });
+        likes += page.items.reduce((sum, c) => sum + c.likeCount, 0);
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(result.periods[period].likeCount).toBe(likes);
+    }
+  });
+
+  it('reports phases in order, with the comment count once comments are read', async () => {
+    const progress: Array<[string | null, number | null]> = [];
+    const result = await makeService().runAnalysis(request, {
+      onProgress: (p) => progress.push([p.phase, p.commentsFound]),
+    });
+    const found = result.periods.A.commentCount + result.periods.B.commentCount;
+    expect(progress.map(([phase]) => phase)).toEqual([null, 'videos', 'videos', 'comments', 'mood', 'keywords', 'keywords']);
+    expect(progress.map(([, count]) => count)).toEqual([null, null, null, found, found, found, found]);
+  });
+
+  it('lists videos with the same demo errors, except comments being unavailable', async () => {
+    const service = makeService();
+    for (const [channel, code] of [
+      ['@demo-not-found', 'INVALID_CHANNEL'],
+      ['@demo-quota', 'QUOTA_EXHAUSTED'],
+      ['@demo-offline', 'NETWORK'],
+    ] as const) {
+      await expect(service.listVideos({ ...videoRequest, channel })).rejects.toMatchObject({ code });
+    }
+    await expect(service.listVideos({ ...videoRequest, channel: '@demo-no-comments' })).resolves.toBeInstanceOf(Array);
+  });
+});

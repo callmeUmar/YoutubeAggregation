@@ -1,6 +1,14 @@
 import { AnalysisError, fromApiError, fromErrorResponse, isAbortError, toAnalysisError } from './errors';
 import type { AnalysisService, RequestOptions, RunAnalysisOptions } from './service';
-import type { AnalysisJob, AnalysisRequest, AnalysisResult, CommentFilter, CommentPage } from './types';
+import type {
+  AnalysisJob,
+  AnalysisRequest,
+  AnalysisResult,
+  CommentFilter,
+  CommentPage,
+  VideoRequest,
+  VideoSummary,
+} from './types';
 
 export interface HttpServiceOptions {
   /** Backend origin, e.g. `http://localhost:8000` (a trailing slash is fine). */
@@ -52,18 +60,30 @@ export function createHttpAnalysisService(options: HttpServiceOptions): Analysis
   return {
     source: 'youtube',
 
+    async listVideos({ channel, periodA, periodB }: VideoRequest, { signal }: RequestOptions = {}): Promise<VideoSummary[]> {
+      const params = new URLSearchParams({
+        channel,
+        aStart: periodA.start,
+        aEnd: periodA.end,
+        bStart: periodB.start,
+        bEnd: periodB.end,
+      });
+      return call<VideoSummary[]>('GET', `/videos?${params.toString()}`, undefined, signal);
+    },
+
     async runAnalysis(request: AnalysisRequest, { signal, onProgress }: RunAnalysisOptions = {}): Promise<AnalysisResult> {
       let job = await call<AnalysisJob>('POST', '/analyses', request, signal);
       for (;;) {
         if (job.status === 'done') {
           if (!job.result) throw new AnalysisError('UNKNOWN', 'The analysis finished without a result.');
-          onProgress?.({ status: 'done', progress: 100, step: job.step });
+          onProgress?.({ status: 'done', progress: 100, step: job.step, phase: job.phase, commentsFound: job.commentsFound });
           return job.result;
         }
         if (job.status === 'error') {
           throw job.error ? fromApiError(job.error) : new AnalysisError('UNKNOWN', 'The analysis failed.');
         }
-        onProgress?.({ status: job.status, progress: job.progress, step: job.step });
+        const { status, progress, step, phase, commentsFound } = job;
+        onProgress?.({ status, progress, step, phase, commentsFound });
         await sleep(pollMs, signal);
         job = await call<AnalysisJob>('GET', `/analyses/${encodeURIComponent(job.key)}`, undefined, signal);
       }

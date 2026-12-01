@@ -1,7 +1,7 @@
 # Frontend ↔ backend API contract (v1)
 
 **Status: v1, accepted by the backend (Umar), 2026-11-30.** This replaces the
-earlier draft proposal. Section 6 lists what changed from it.
+earlier draft proposal. Section 7 lists what changed from it.
 
 - The shapes are fixed in code on both sides:
   [`src/api/types.ts`](../src/api/types.ts) and
@@ -13,10 +13,10 @@ earlier draft proposal. Section 6 lists what changed from it.
   backend tests check that they round-trip through the models exactly.
 - Also checked by backend tests: `SENTIMENTS`, `PERIOD_IDS` and
   `API_ERROR_CODES` in the TypeScript files must match the backend.
-- **Implemented:** all endpoints below (`backend/api/routes/analyses.py`).
-  `tests/test_analyses_api.py` checks them end to end, including that every
-  keyword count equals its evidence `total`.
-- Sentiment and keyword rules are decided (§5, items 2 and 6). They are
+- **Implemented:** all endpoints below (`backend/api/routes/`).
+  `tests/test_analyses_api.py` and `tests/test_videos_api.py` check them end
+  to end, including that every keyword count equals its evidence `total`.
+- Sentiment and keyword rules are decided (§6, items 2 and 6). They are
   implemented in [`backend/analysis/`](../../backend/analysis/).
 
 Conventions:
@@ -30,14 +30,52 @@ Conventions:
 
 ---
 
-## 1. Start (or reuse) an analysis: `POST /analyses`
+## 1. Videos in both periods: `GET /videos`
+
+The video picker calls this before starting an analysis:
+
+```
+GET /videos?channel=@creatorlab&aStart=2026-05-16&aEnd=2026-08-13&bStart=2026-08-14&bEnd=2026-11-11
+```
+
+`channel` and the periods follow the same rules as `POST /analyses` (§2): the
+same channel formats, the same date validation, and `422 INVALID_REQUEST` when
+a parameter is missing or invalid.
+
+The response is a JSON array, period A first, oldest video first within each
+period. From [`fixtures/contract/videos.json`](../../fixtures/contract/videos.json):
+
+```json
+[
+  { "id": "vidJun2026a", "title": "Studio tour, part 2", "publishedAt": "2026-06-07T16:00:00Z",
+    "thumbnailUrl": "https://i.ytimg.com/vi/vidJun2026a/mqdefault.jpg", "period": "A" },
+  { "id": "vidSep2026a", "title": "Fixing echo in any room", "publishedAt": "2026-09-17T16:00:00Z",
+    "thumbnailUrl": "https://i.ytimg.com/vi/vidSep2026a/mqdefault.jpg", "period": "B" }
+]
+```
+
+- **The same selection as the analysis:** the newest 50 videos per period
+  (`MAX_VIDEOS_PER_PERIOD`). Both use one function, so the list and the
+  analysis can't disagree.
+- **Thumbnails** come from YouTube's image server (`i.ytimg.com`), derived from
+  the video ID. The demo mock sends `thumbnailUrl: null` (its videos are made
+  up), and the UI draws a coloured tile instead.
+- **Cached:** the uploads list is refreshed at most every 24 h, so repeating
+  the call costs 0 quota units.
+- **Quota and errors** are the same as `POST /analyses`: `404 INVALID_CHANNEL`,
+  `429 QUOTA_EXHAUSTED` with `retryAt`, `429 RATE_LIMITED`, `500 INTERNAL`.
+  When the quota is used up, videos already stored are still returned. Only
+  when none are stored is the answer `QUOTA_EXHAUSTED`.
+
+## 2. Start (or reuse) an analysis: `POST /analyses`
 
 ```json
 {
   "channel": "@creatorlab",
   "periodA": { "start": "2026-05-16", "end": "2026-08-13" },
   "periodB": { "start": "2026-08-14", "end": "2026-11-11" },
-  "groupBy": "videoPublishedAt"
+  "groupBy": "videoPublishedAt",
+  "excludedVideoIds": ["vidJun2026a"]
 }
 ```
 
@@ -59,6 +97,12 @@ is accepted for now.
 > dates. Collection would need to change, though: it currently selects videos
 > by publish date. Until then, `"commentPublishedAt"` gets
 > `422 INVALID_REQUEST`.
+
+**`excludedVideoIds`** is optional (default `[]`): videos from `GET /videos`
+that the viewer unticked. At most 100 IDs. They are sorted and de-duplicated,
+and they're part of the analysis key, so each selection is cached separately.
+Excluded videos are left out of the selection before their comments are
+fetched, so they cost no quota.
 
 **Validation.** The backend repeats the frontend's checks. A request that
 fails any of them gets `422 INVALID_REQUEST`:
@@ -82,22 +126,24 @@ fails any of them gets `422 INVALID_REQUEST`:
    - `429 RATE_LIMITED`
    - `500 INTERNAL`
 2. **The key is computed.** It is a hash of the resolved channel ID, both
-   periods and `groupBy`. So `@creatorlab` and its `UC…` ID give the same key.
-   Treat the key as opaque.
+   periods, `groupBy` and the excluded video IDs (if any). So `@creatorlab` and
+   its `UC…` ID give the same key. Treat the key as opaque.
 3. **The backend responds:**
 
 | Situation | Response |
 |---|---|
 | No run for this key, or the last run failed, or it finished more than 24 h ago (`ANALYSIS_TTL_HOURS`) | `202 Accepted`, a new run starts under the same key |
 | A run is queued or running, or finished less than 24 h ago | `200 OK` with that run |
+| A finished run saved by an older version of the app | `202 Accepted`, it runs again |
 
 The body is an `AnalysisJob` in both cases:
 
 ```json
-{ "key": "ca6139ee…", "status": "queued", "progress": 0, "step": "Queued", "error": null, "result": null }
+{ "key": "ca6139ee…", "status": "queued", "progress": 0, "step": "Queued",
+  "phase": null, "commentsFound": null, "error": null, "result": null }
 ```
 
-## 2. Poll: `GET /analyses/{key}`
+## 3. Poll: `GET /analyses/{key}`
 
 Returns the same `AnalysisJob`. An unknown key gets `404 NOT_FOUND`.
 
@@ -106,9 +152,21 @@ Returns the same `AnalysisJob`. An unknown key gets `404 NOT_FOUND`.
 - `progress` is a number from 0 to 100.
 - `step` is human-readable text to show as-is, e.g.
   `"Fetching comments (12 of 40 videos)"`. Don't parse it.
+- `phase` is the part of the job running now, or the last one reached. It is
+  `null` while queued, then `videos` (finding videos), `comments` (reading
+  comments and replies), `mood` (labeling each comment), `keywords` (finding
+  keywords and saving). A finished job stays at `keywords`. The UI ticks its
+  checklist from this field.
+- `commentsFound` is the number of comments collected so far, or `null` until
+  known. It updates live during the `comments` phase; from `mood` on it is the
+  final number analyzed.
+- A finished result saved by an older version of the app (for example,
+  without `likeCount`) is reported as `status: "error"`, code `INTERNAL`,
+  "This analysis was saved by an older version of the app. Run it again.". The
+  next `POST` runs it again.
 - `result` is set **exactly** when `status` is `done`.
 - `error` is set **exactly** when `status` is `error`. A failed job is still
-  an HTTP `200`; the failure is in `error` (see §4).
+  an HTTP `200`; the failure is in `error` (see §5).
 
 When `status` is `done`, `result` is an `AnalysisResult`. Abridged from
 [`fixtures/contract/analysis_job_done.json`](../../fixtures/contract/analysis_job_done.json):
@@ -128,6 +186,7 @@ When `status` is `done`, `result` is an `AnalysisResult`. Abridged from
       "videoCount": 37,                // videos whose comments were analyzed
       "videosSkipped": 3,              // e.g. comments disabled
       "commentCount": 3122,            // == praise + neutral + criticism (enforced)
+      "likeCount": 12800,              // NEW: sum of likes on those comments
       "sentiment": { "praise": 1737, "neutral": 732, "criticism": 653 },
       "videoCapHit": false,            // NEW: >50 videos in range; only the newest 50 were used
       "commentCapHitVideos": 1         // NEW: videos where only the newest 2,000 threads were used
@@ -161,6 +220,8 @@ Rules, all checked by the backend models:
 - `trend` is ordered by period, then `index`. Buckets carry `index`, so
   "week 3 of A" can be overlaid on "week 3 of B".
 - `keywords` is ordered by highest `count` first.
+- Likes per comment for a period is `likeCount / commentCount` (YouTube
+  doesn't publish dislike counts, so likes are the only reaction signal).
 
 **Coverage.** The backend caps how much it collects, to keep quota use
 predictable. The result reports when a cap was hit, so the UI never implies
@@ -175,7 +236,7 @@ full coverage:
 When any of these is set, the dashboard shows "Partial data: video/comment limits or the
 daily quota were reached."
 
-## 3. Evidence: `GET /analyses/{key}/comments`
+## 4. Evidence: `GET /analyses/{key}/comments`
 
 Query parameters (all optional, all narrowing). An invalid value gets
 `422 INVALID_REQUEST`:
@@ -201,7 +262,7 @@ The response, abridged from
     {
       "id": "UgxAudio0001",
       "text": "The audio keeps cutting out around the middle.",   // plain text (textOriginal); never HTML
-      "authorName": "@someone",                                 // CHANGED: may be null (see §6)
+      "authorName": "@someone",                                 // CHANGED: may be null (see §7)
       "likeCount": 12,
       "publishedAt": "2026-06-08T14:02:11Z",
       "sentiment": "criticism",
@@ -219,7 +280,7 @@ The response, abridged from
 Sort order: most liked first, then newest, then `id`. This is the same as the
 mock.
 
-## 4. Errors
+## 5. Errors
 
 Every non-2xx response has this body:
 
@@ -241,9 +302,9 @@ A failed job uses the same three fields as its `error`, with HTTP `200` and
 
 | `code` | HTTP | When | Frontend shows |
 |---|---|---|---|
-| `INVALID_CHANNEL` | 404 | `POST`: input isn't a channel, the channel doesn't exist, or it's a `/c/` URL | "We couldn't find that channel" |
+| `INVALID_CHANNEL` | 404 | `GET /videos` or `POST`: input isn't a channel, the channel doesn't exist, or it's a `/c/` URL | "We couldn't find that channel" |
 | `COMMENTS_UNAVAILABLE` | job error | No videos in either period, or comments are off on every selected video | "No comments to analyze" |
-| `QUOTA_EXHAUSTED` | 429, or job error | `POST`: channel not stored and quota used up. Job: quota ran out before *any* comments were collected. | "Daily YouTube quota reached" + reset time |
+| `QUOTA_EXHAUSTED` | 429, or job error | `GET /videos` or `POST`: channel (or, for `/videos`, its videos) not stored and quota used up. Job: quota ran out before *any* comments were collected. | "Daily YouTube quota reached" + reset time |
 | `RATE_LIMITED` | 429, or job error | YouTube is rate-limiting. Later, the API's own rate limit too. | Generic error + retry |
 | `INVALID_REQUEST` | 422 (405 for a wrong method) | Body or query fails validation. The message names the field. | Generic error + retry |
 | `NOT_FOUND` | 404 | Unknown route or analysis key, or evidence for an unfinished analysis | Generic error + retry |
@@ -276,7 +337,7 @@ become `RATE_LIMITED`, and anything else becomes `INTERNAL`. Per-video errors
 skipped and counted in `videosSkipped`. The tables are exhaustive, so adding an
 internal code without choosing its wire code fails the backend tests.
 
-## 5. Answers to the draft's open questions
+## 6. Answers to the draft's open questions
 
 1. **Async vs sync.** Async: `POST /analyses`, then poll `GET /analyses/{key}`
    every 1–2 s.
@@ -330,10 +391,10 @@ internal code without choosing its wire code fails the backend tests.
     `CORS_ORIGINS` includes `http://localhost:5173`, and `Retry-After` is
     exposed.
 
-## 6. Changes from the draft (already applied to `src/api/`)
+## 7. Changes from the draft (already applied to `src/api/`)
 
 - `GroupBy` is now only `'videoPublishedAt'`. `commentPublishedAt` is
-  planned after the prototype (see §1).
+  planned after the prototype (see §2).
 - New fields:
   - `PeriodSummary.videoCapHit: boolean`
   - `PeriodSummary.commentCapHitVideos: number`
@@ -349,6 +410,15 @@ internal code without choosing its wire code fails the backend tests.
   - `API_ERROR_CODES`, the wire codes.
 - New functions for mapping errors: `fromApiError` and `fromErrorResponse`.
 
-## 7. Still open
+**Added for the redesign (2026-11-30):**
 
-- **After the prototype:** `groupBy: "commentPublishedAt"` (see §1).
+- `GET /videos` (§1) and `AnalysisService.listVideos`, returning `VideoSummary[]`.
+- `AnalysisRequest.excludedVideoIds?: string[]` (§2).
+- `PeriodSummary.likeCount: number`, the sum of likes on the period's comments.
+- `AnalysisProgress` (and so `AnalysisJob`) gains `phase` and `commentsFound`
+  (§3). The mock reports both, and lists its made-up videos with
+  `thumbnailUrl: null`.
+
+## 8. Still open
+
+- **After the prototype:** `groupBy: "commentPublishedAt"` (see §2).

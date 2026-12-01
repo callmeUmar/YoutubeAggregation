@@ -352,3 +352,71 @@ def test_invalid_request_is_rejected_before_any_api_call(h: Harness) -> None:
     assert client.post("/analyses", json={**BODY, "channel": "https://www.youtube.com/c/Custom"}).status_code == 404
     assert h.api.calls == []
 
+
+
+# --------------------------------------------------------------------------- #
+# Step-4 additions
+# --------------------------------------------------------------------------- #
+
+
+def test_excluded_videos_get_their_own_key_and_are_not_fetched(h: Harness) -> None:
+    client = h.client()
+    everything = run(client)
+    h.api.calls.clear()
+
+    narrowed = run(client, {**BODY, "excludedVideoIds": ["vidMar2026a"]})
+
+    assert narrowed["key"] != everything["key"]
+    assert narrowed["result"]["periods"]["B"]["videoCount"] == everything["result"]["periods"]["B"]["videoCount"] - 1
+    assert all(c["videoId"] != "vidMar2026a" for c in h.api.calls_to("commentThreads"))
+    listed = comments(client, narrowed["key"], period="B", limit=100)["items"]
+    assert listed and all(item["video"]["id"] != "vidMar2026a" for item in listed)
+    same = client.post("/analyses", json={**BODY, "excludedVideoIds": ["vidMar2026a", "vidMar2026a"]})
+    assert (same.status_code, same.json()["key"]) == (200, narrowed["key"])  # order and duplicates don't matter
+
+
+def test_like_count_is_the_sum_of_comment_likes_per_period(h: Harness) -> None:
+    client = h.client()
+    job = run(client)
+    for period in ("A", "B"):
+        listed = comments(client, job["key"], period=period, limit=100)
+        assert job["result"]["periods"][period]["likeCount"] == sum(item["likeCount"] for item in listed["items"])
+    assert job["result"]["periods"]["B"]["likeCount"] > 0
+
+
+def test_job_reports_phase_and_comments_found(h: Harness) -> None:
+    seen: list[tuple[str | None, int | None]] = []
+    working = h.labeler
+
+    def spying_label(comments_: Any, **kwargs: Any) -> Any:
+        with h.sessions() as s:  # what a poll would see while the mood is being read
+            row = s.scalars(select(Analysis)).one()
+            seen.append((row.phase, row.comments_found))
+        return working.label(comments_, **kwargs)
+
+    h.labeler = Labeler(version=working.version, label=spying_label)
+    client = h.client()
+    started = client.post("/analyses", json=BODY).json()
+    job = client.get(f"/analyses/{started['key']}").json()
+
+    assert (started["phase"], started["commentsFound"]) == (None, None)  # as queued
+    total = sum(job["result"]["periods"][p]["commentCount"] for p in ("A", "B"))
+    assert seen == [("mood", total)]
+    assert (job["phase"], job["commentsFound"]) == ("keywords", total)
+
+
+def test_a_result_saved_by_an_older_version_is_rerun(h: Harness) -> None:
+    client = h.client()
+    job = run(client)
+    with h.sessions() as s:
+        row = s.scalars(select(Analysis)).one()
+        outdated = {**row.result_json}
+        outdated["periods"] = {p: {k: v for k, v in summary.items() if k != "likeCount"} for p, summary in outdated["periods"].items()}
+        row.result_json = outdated
+        s.commit()
+
+    shown = client.get(f"/analyses/{job['key']}").json()
+    assert shown["status"] == "error" and "older version" in shown["error"]["message"]
+    again = client.post("/analyses", json=BODY)
+    assert again.status_code == 202
+    assert client.get(f"/analyses/{job['key']}").json()["status"] == "done"

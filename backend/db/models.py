@@ -181,6 +181,8 @@ class Analysis(Base):
         CheckConstraint("progress >= 0 AND progress <= 100", name="progress_range"),
         CheckConstraint("period_a_from <= period_a_to", name="period_a_order"),
         CheckConstraint("period_b_from <= period_b_to", name="period_b_order"),
+        CheckConstraint("phase IN ('videos', 'comments', 'mood', 'keywords')", name="phase"),
+        CheckConstraint("comments_found >= 0", name="comments_found_non_negative"),
     )
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -195,6 +197,11 @@ class Analysis(Base):
     )
     progress: Mapped[int] = mapped_column(Integer, default=0)  # 0..100
     step: Mapped[str | None] = mapped_column(String(64))
+    # The job part running now, or reached last: videos | comments | mood | keywords.
+    phase: Mapped[str | None] = mapped_column(String(16))
+    comments_found: Mapped[int | None] = mapped_column(Integer)  # comments collected so far
+    # Videos the viewer unticked (sorted IDs); part of `key`. NULL = none excluded.
+    excluded_video_ids: Mapped[list[str] | None] = mapped_column(JSON)
     error_code: Mapped[ErrorCode | None] = mapped_column(_enum_column(ErrorCode, "analysis_error_code"))
     error_message: Mapped[str | None] = mapped_column(Text)
     result_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)

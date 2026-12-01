@@ -11,6 +11,8 @@ import type {
   SentimentCounts,
   TrendBucket,
   TrendGranularity,
+  VideoRequest,
+  VideoSummary,
 } from '../api/types';
 import { addDays, parseIsoDate, rangeLengthDays } from '../lib/dates';
 import { AUTHOR_PARTS, GENERIC_TEMPLATES, TITLE_COUNTS, TOPICS, videoTitle } from './corpus';
@@ -40,6 +42,8 @@ export interface MockDataset {
 }
 
 export const KEYWORDS_PER_PERIOD = 10;
+/** Like the backend's MAX_VIDEOS_PER_PERIOD: only the newest videos of each period are used. */
+export const MAX_VIDEOS_PER_PERIOD = 50;
 const WEEKLY_MAX_DAYS = 120;
 const DAY_MS = 86_400_000;
 
@@ -188,7 +192,13 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function summarize(period: PeriodId, range: DateRange, videos: MockVideo[], comments: CommentEvidence[]): PeriodSummary {
+function summarize(
+  period: PeriodId,
+  range: DateRange,
+  videos: MockVideo[],
+  comments: CommentEvidence[],
+  videoCapHit: boolean,
+): PeriodSummary {
   const sentiment = emptyCounts();
   for (const comment of comments) sentiment[comment.sentiment] += 1;
   const skipped = videos.filter((v) => v.commentsDisabled).length;
@@ -198,10 +208,44 @@ function summarize(period: PeriodId, range: DateRange, videos: MockVideo[], comm
     videoCount: videos.length - skipped,
     videosSkipped: skipped,
     commentCount: comments.length,
+    likeCount: comments.reduce((sum, c) => sum + c.likeCount, 0),
     sentiment,
-    videoCapHit: false,
+    videoCapHit,
     commentCapHitVideos: 0,
   };
+}
+
+/**
+ * The videos an analysis uses, like the backend: the newest MAX_VIDEOS_PER_PERIOD
+ * of the period (newest first), minus the excluded ones. `capHit` says more existed.
+ */
+function selectVideos(
+  channel: string,
+  profile: ChannelProfile,
+  range: DateRange,
+  period: PeriodId,
+  excluded: ReadonlySet<string> = new Set(),
+): { videos: MockVideo[]; capHit: boolean } {
+  const all = videosForRange(channel, profile, range, period).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  return {
+    videos: all.slice(0, MAX_VIDEOS_PER_PERIOD).filter((v) => !excluded.has(v.id)),
+    capHit: all.length > MAX_VIDEOS_PER_PERIOD,
+  };
+}
+
+/** `GET /videos` for the demo: period A first, oldest first; no thumbnails (made-up IDs). */
+export function listDemoVideos({ channel, periodA, periodB }: VideoRequest): VideoSummary[] {
+  const profile = channelProfile(channel);
+  return (
+    [
+      ['A', periodA],
+      ['B', periodB],
+    ] as const
+  ).flatMap(([period, range]) =>
+    selectVideos(channel, profile, range, period)
+      .videos.reverse()
+      .map((v) => ({ id: v.id, title: v.title, publishedAt: v.publishedAt, thumbnailUrl: null, period })),
+  );
 }
 
 function bucketRanges(range: DateRange, granularity: TrendGranularity): DateRange[] {
@@ -261,7 +305,10 @@ function keywordsFor(comments: CommentEvidence[]): KeywordStat[] {
 }
 
 export function analysisKey(request: AnalysisRequest): string {
-  const raw = [request.channel, request.periodA.start, request.periodA.end, request.periodB.start, request.periodB.end, request.groupBy].join('|');
+  const parts = [request.channel, request.periodA.start, request.periodA.end, request.periodB.start, request.periodB.end, request.groupBy];
+  const excluded = [...new Set(request.excludedVideoIds ?? [])].sort();
+  if (excluded.length > 0) parts.push(excluded.join(','));
+  const raw = parts.join('|');
   return `demo-${hashString(raw).toString(16).padStart(8, '0')}`;
 }
 
@@ -270,10 +317,11 @@ export function generateDataset(request: AnalysisRequest, today: string, generat
   const longest = Math.max(rangeLengthDays(request.periodA), rangeLengthDays(request.periodB));
   const granularity: TrendGranularity = longest <= WEEKLY_MAX_DAYS ? 'week' : 'month';
 
+  const excluded = new Set(request.excludedVideoIds ?? []);
   const perPeriod = (period: PeriodId, range: DateRange) => {
-    const videos = videosForRange(request.channel, profile, range, period);
+    const { videos, capHit } = selectVideos(request.channel, profile, range, period, excluded);
     const comments = videos.flatMap((video) => commentsForVideo(request.channel, profile, video, today));
-    return { range, videos, comments };
+    return { range, videos, comments, capHit };
   };
   const a = perPeriod('A', request.periodA);
   const b = perPeriod('B', request.periodB);
@@ -286,8 +334,8 @@ export function generateDataset(request: AnalysisRequest, today: string, generat
     generatedAt,
     granularity,
     periods: {
-      A: summarize('A', a.range, a.videos, a.comments),
-      B: summarize('B', b.range, b.videos, b.comments),
+      A: summarize('A', a.range, a.videos, a.comments, a.capHit),
+      B: summarize('B', b.range, b.videos, b.comments, b.capHit),
     },
     trend: [
       ...trendFor('A', a.range, granularity, a.videos, a.comments),

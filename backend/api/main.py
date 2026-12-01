@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.errors import install_error_handlers
-from backend.api.routes import analyses, health
+from backend.api.routes import analyses, health, videos
 from backend.api.services import ServiceOverrides, build_services
 from backend.config import Settings, get_settings
 from backend.db.migrate import run_migrations
@@ -55,4 +55,5 @@ def create_app(settings: Settings | None = None, overrides: ServiceOverrides | N
     )
     app.include_router(health.router)
     app.include_router(analyses.router)
+    app.include_router(videos.router)
     return app

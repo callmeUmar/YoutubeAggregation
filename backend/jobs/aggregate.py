@@ -36,6 +36,7 @@ class CommentFacts:
     id: str
     video_id: str
     sentiment: Sentiment
+    like_count: int = 0
 
 
 @dataclass
@@ -92,6 +93,7 @@ def build_result(
             video_count=len(analyzed),
             videos_skipped=len(data.videos) - len(analyzed),
             comment_count=len(data.comments),
+            like_count=sum(c.like_count for c in data.comments),
             sentiment=_counts([c.sentiment for c in data.comments]),
             video_cap_hit=data.video_cap_hit,
             comment_cap_hit_videos=sum(v.capped for v in analyzed),

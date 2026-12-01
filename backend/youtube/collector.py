@@ -54,35 +54,62 @@ def collect(
     settings: Settings,
     on_progress: ProgressCallback | None = None,
     now: datetime | None = None,
+    excluded: frozenset[str] = frozenset(),
 ) -> CollectionReport:
     now = now or utcnow()
     progress = on_progress or (lambda _step, _done, _total: None)
     report = CollectionReport(channel_id=channel.id)
 
     progress("listing_videos", 0, 1)
-    since = earliest_start(periods)
-    if uploads_need_sync(channel, since, now, settings.channel_refresh_hours):
-        _guard_quota(session, report, lambda: sync_uploads(session, api, channel, since, now))
-
-    videos = _select_videos(session, channel.id, periods, settings.max_videos_per_period, report)
-    _sync_comments(session, api, videos, settings, now, report, progress)
+    videos = sync_and_select(session, api, channel, periods, settings, report, now, excluded)
+    sync_comments(session, api, videos, settings, now, report, progress)
 
     report.api_units_used = getattr(api, "units_used", 0)
     return report
 
 
+def sync_and_select(
+    session: Session,
+    api: YouTubeApi,
+    channel: Channel,
+    periods: dict[str, Period],
+    settings: Settings,
+    report: CollectionReport,
+    now: datetime | None = None,
+    excluded: frozenset[str] = frozenset(),
+) -> list[Video]:
+    """Sync the uploads list if needed, then pick each period's videos.
+
+    The one place that decides which videos an analysis uses: the newest
+    `max_videos_per_period` per period, minus `excluded` (videos the viewer
+    unticked). GET /videos shows the same selection. Fills `report.periods`
+    (newest first) and sets `report.quota_exhausted` if the sync was refused.
+    """
+    now = now or utcnow()
+    since = earliest_start(periods)
+    if uploads_need_sync(channel, since, now, settings.channel_refresh_hours):
+        _guard_quota(session, report, lambda: sync_uploads(session, api, channel, since, now))
+    return _select_videos(session, channel.id, periods, settings.max_videos_per_period, report, excluded)
+
+
 def _select_videos(
-    session: Session, channel_id: str, periods: dict[str, Period], cap: int, report: CollectionReport
+    session: Session,
+    channel_id: str,
+    periods: dict[str, Period],
+    cap: int,
+    report: CollectionReport,
+    excluded: frozenset[str] = frozenset(),
 ) -> list[Video]:
     selected: dict[str, Video] = {}
     for label, period in periods.items():
         videos, cap_hit = videos_in_period(session, channel_id, period, cap)
+        videos = [v for v in videos if v.id not in excluded]  # cap_hit still describes the period
         report.periods[label] = PeriodVideos(video_ids=[v.id for v in videos], cap_hit=cap_hit)
         selected.update((v.id, v) for v in videos)
     return list(selected.values())
 
 
-def _sync_comments(
+def sync_comments(
     session: Session,
     api: YouTubeApi,
     videos: list[Video],

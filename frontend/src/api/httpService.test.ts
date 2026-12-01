@@ -17,6 +17,8 @@ const job = (patch: Partial<AnalysisJob>): AnalysisJob => ({
   status: 'queued',
   progress: 0,
   step: 'Queued',
+  phase: null,
+  commentsFound: null,
   error: null,
   result: null,
   ...patch,
@@ -146,5 +148,46 @@ describe('createAnalysisService', () => {
     expect(createAnalysisService({ VITE_API_BASE_URL: 'http://localhost:8000' }).source).toBe('youtube');
     expect(createAnalysisService({ VITE_API_BASE_URL: '  ' }).source).toBe('demo');
     expect(createAnalysisService({}).source).toBe('demo');
+  });
+});
+
+describe('step-4 additions', () => {
+  it('lists videos with the periods as aStart/aEnd/bStart/bEnd', async () => {
+    const videos = [{ id: 'v1', title: 'T', publishedAt: '2026-06-07T16:00:00Z', thumbnailUrl: 'https://i.ytimg.com/vi/v1/mqdefault.jpg', period: 'A' }];
+    const { fetch, calls } = scripted(json(videos));
+    const service = createHttpAnalysisService({ baseUrl: 'http://api.test', fetch });
+
+    await expect(service.listVideos({ channel: '@creator lab', periodA: REQUEST.periodA, periodB: REQUEST.periodB })).resolves.toEqual(videos);
+    expect(calls[0]!.url).toBe(
+      'http://api.test/videos?channel=%40creator+lab&aStart=2026-05-16&aEnd=2026-08-13&bStart=2026-08-14&bEnd=2026-11-11',
+    );
+    expect(calls[0]!.init?.method).toBe('GET');
+  });
+
+  it('maps a video-list error like any other response', async () => {
+    const body = { error: { code: 'INVALID_CHANNEL', message: 'No YouTube channel matches.', retryAt: null } };
+    const service = createHttpAnalysisService({ baseUrl: 'http://api.test', fetch: scripted(json(body, 404)).fetch });
+    await expect(service.listVideos({ channel: '@x', periodA: REQUEST.periodA, periodB: REQUEST.periodB })).rejects.toMatchObject({
+      code: 'INVALID_CHANNEL',
+    });
+  });
+
+  it('sends excludedVideoIds and reports phase and commentsFound while polling', async () => {
+    const { fetch, calls } = scripted(
+      json(job({ status: 'queued' }), 202),
+      json(job({ status: 'running', progress: 40, phase: 'comments', commentsFound: 1200 })),
+      json(job({ status: 'done', progress: 100, step: 'Done', phase: 'keywords', commentsFound: 6602, result: RESULT })),
+    );
+    const service = createHttpAnalysisService({ baseUrl: 'http://api.test', pollIntervalMs: 0, fetch });
+    const progress = vi.fn();
+
+    await service.runAnalysis({ ...REQUEST, excludedVideoIds: ['v2'] }, { onProgress: progress });
+
+    expect(JSON.parse(String(calls[0]!.init?.body)).excludedVideoIds).toEqual(['v2']);
+    expect(progress.mock.calls.map(([p]) => [p.phase, p.commentsFound])).toEqual([
+      [null, null],
+      ['comments', 1200],
+      ['keywords', 6602],
+    ]);
   });
 });

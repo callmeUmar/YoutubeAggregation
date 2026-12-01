@@ -131,7 +131,7 @@ def _seed_with_new_columns(engine: Engine) -> None:
 
 def test_head_is_the_latest_known_revision() -> None:
     """Guards HEAD: update this when adding a migration, after checking it on a copy of a real DB."""
-    assert HEAD == "0006_analysis_comments"
+    assert HEAD == "0007_analysis_phase_exclusions"
 
 
 def test_0004_backfills_aliases_and_defaults_comments_capped(engine: Engine) -> None:
@@ -149,3 +149,28 @@ def test_0004_backfills_aliases_and_defaults_comments_capped(engine: Engine) -> 
     with engine.connect() as c:
         assert c.execute(text("SELECT kind, value, channel_id FROM channel_aliases")).all() == [("handle", "h", "UC1")]
         assert c.execute(text("SELECT comments_capped FROM videos")).scalar_one() == 0
+
+
+def test_0007_adds_job_phase_columns_and_downgrades_cleanly(engine: Engine) -> None:
+    run_migrations(engine)
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO channels (id, title, uploads_playlist_id, created_at, updated_at) VALUES ('UC1', 'T', 'UU1', :n, :n)"), {"n": NOW})
+        c.execute(
+            text(
+                "INSERT INTO analyses (key, channel_id, period_a_from, period_a_to, period_b_from, period_b_to, status,"
+                " progress, phase, comments_found, excluded_video_ids, created_at, updated_at)"
+                " VALUES ('k', 'UC1', '2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', 'running', 40,"
+                " 'comments', 12, '[\"v1\"]', :n, :n)"
+            ),
+            {"n": NOW},
+        )
+    with pytest.raises(Exception, match="CHECK constraint failed"):
+        with engine.begin() as c:
+            c.execute(text("UPDATE analyses SET phase = 'bogus'"))
+
+    _alembic(engine, "downgrade", "0006_analysis_comments")
+
+    with engine.connect() as c:
+        columns = {row[1] for row in c.execute(text("PRAGMA table_info(analyses)"))}
+        assert not columns & {"phase", "comments_found", "excluded_video_ids"}
+        assert c.execute(text("SELECT count(*) FROM analyses")).scalar_one() == 1

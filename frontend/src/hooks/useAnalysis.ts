@@ -9,7 +9,7 @@ export type AnalysisState =
   | { status: 'success'; request: AnalysisRequest; result: AnalysisResult }
   | { status: 'error'; request: AnalysisRequest; error: AnalysisError };
 
-const INITIAL_PROGRESS: AnalysisProgress = { status: 'queued', progress: 0, step: 'Queued' };
+const INITIAL_PROGRESS: AnalysisProgress = { status: 'queued', progress: 0, step: 'Queued', phase: null, commentsFound: null };
 
 /**
  * Runs one analysis at a time. Starting a new run aborts the previous one, so

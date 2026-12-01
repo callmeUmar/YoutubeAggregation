@@ -1,8 +1,17 @@
 import { AnalysisError } from '../api/errors';
 import type { AnalysisService, RequestOptions, RunAnalysisOptions } from '../api/service';
-import type { AnalysisProgress, AnalysisRequest, AnalysisResult, CommentFilter, CommentPage } from '../api/types';
+import type {
+  AnalysisProgress,
+  AnalysisRequest,
+  AnalysisResult,
+  CommentFilter,
+  CommentPage,
+  Phase,
+  VideoRequest,
+  VideoSummary,
+} from '../api/types';
 import { localToday } from '../lib/dates';
-import { analysisKey, generateDataset, mentionsTerm, type MockDataset } from './generateDataset';
+import { analysisKey, generateDataset, listDemoVideos, mentionsTerm, type MockDataset } from './generateDataset';
 
 /**
  * Reserved demo handles that reproduce each failure the UI must explain.
@@ -24,14 +33,16 @@ export interface MockServiceOptions {
   now?: () => Date;
 }
 
-const STEPS: readonly AnalysisProgress[] = [
-  { status: 'queued', progress: 0, step: 'Queued' },
-  { status: 'running', progress: 12, step: 'Resolving channel' },
-  { status: 'running', progress: 30, step: 'Listing videos in both periods' },
-  { status: 'running', progress: 55, step: 'Fetching comments' },
-  { status: 'running', progress: 78, step: 'Classifying sentiment' },
-  { status: 'running', progress: 92, step: 'Extracting keywords' },
+/** Like the backend's job: `commentsFound` is known from the comments phase on. */
+const STEPS: ReadonlyArray<Omit<AnalysisProgress, 'commentsFound'>> = [
+  { status: 'queued', progress: 0, step: 'Queued', phase: null },
+  { status: 'running', progress: 12, step: 'Resolving channel', phase: 'videos' },
+  { status: 'running', progress: 30, step: 'Listing videos in both periods', phase: 'videos' },
+  { status: 'running', progress: 55, step: 'Fetching comments', phase: 'comments' },
+  { status: 'running', progress: 78, step: 'Classifying sentiment', phase: 'mood' },
+  { status: 'running', progress: 92, step: 'Extracting keywords', phase: 'keywords' },
 ];
+const COUNTED: ReadonlySet<Phase | null> = new Set<Phase | null>(['comments', 'mood', 'keywords']);
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
@@ -54,24 +65,31 @@ export function createMockAnalysisService(options: MockServiceOptions = {}): Ana
   return {
     source: 'demo',
 
+    async listVideos(request: VideoRequest, { signal }: RequestOptions = {}): Promise<VideoSummary[]> {
+      await delay(Math.min(latencyMs / 4, 250), signal);
+      throwScenarioError(request.channel, now(), { videosOnly: true });
+      return listDemoVideos(request);
+    },
+
     async runAnalysis(request: AnalysisRequest, { signal, onProgress }: RunAnalysisOptions = {}): Promise<AnalysisResult> {
+      const key = analysisKey(request);
+      const dataset = cache.get(key) ?? generateDataset(request, localToday(now()), now().toISOString());
+      const found = dataset.result.periods.A.commentCount + dataset.result.periods.B.commentCount;
       const stepDelay = latencyMs / STEPS.length;
       for (const [index, step] of STEPS.entries()) {
-        onProgress?.(step);
+        onProgress?.({ ...step, commentsFound: COUNTED.has(step.phase) ? found : null });
         await delay(stepDelay, signal);
         if (index === 1) throwScenarioError(request.channel, now());
       }
 
-      const key = analysisKey(request);
-      const dataset = cache.get(key) ?? generateDataset(request, localToday(now()), now().toISOString());
-      if (dataset.result.periods.A.commentCount + dataset.result.periods.B.commentCount === 0) {
+      if (found === 0) {
         throw new AnalysisError(
           'COMMENTS_UNAVAILABLE',
           'No comments were found on videos published in either period.',
         );
       }
       remember(key, dataset);
-      onProgress?.({ status: 'done', progress: 100, step: 'Done' });
+      onProgress?.({ status: 'done', progress: 100, step: 'Done', phase: 'keywords', commentsFound: found });
       return dataset.result;
     },
 
@@ -105,8 +123,13 @@ export function createMockAnalysisService(options: MockServiceOptions = {}): Ana
   };
 }
 
-function throwScenarioError(channel: string, now: Date): void {
+/**
+ * Reproduces a demo error. `videosOnly`: the failures listing videos can hit
+ * (comments being unavailable only shows up once an analysis runs).
+ */
+function throwScenarioError(channel: string, now: Date, { videosOnly = false } = {}): void {
   const code = DEMO_ERROR_CHANNELS[channel as keyof typeof DEMO_ERROR_CHANNELS];
+  if (videosOnly && code === 'COMMENTS_UNAVAILABLE') return;
   switch (code) {
     case undefined:
       return;
