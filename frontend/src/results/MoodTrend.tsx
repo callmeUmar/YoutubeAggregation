@@ -91,7 +91,7 @@ export function MoodTrend({ result, onSelect }: Props) {
         <text
           x={Number(props.x) + 8}
           y={Number(props.y) + 4}
-          fill={mood === 'praise' ? 'var(--good)' : 'var(--bad)'}
+          fill={mood === 'praise' ? 'var(--good-text)' : 'var(--bad-text)'}
           fontWeight={700}
         >
           {small ? '' : `${moodLabel(mood)} `}

@@ -15,9 +15,13 @@ const INITIAL_PROGRESS: AnalysisProgress = { status: 'queued', progress: 0, step
  * Runs one analysis at a time. Starting a new run aborts the previous one, so
  * a slow earlier response can never overwrite a newer result.
  */
-export function useAnalysis(service: AnalysisService) {
+export function useAnalysis(service: AnalysisService, options: { onError?: (error: AnalysisError) => void } = {}) {
   const [state, setState] = useState<AnalysisState>({ status: 'idle' });
   const controllerRef = useRef<AbortController | null>(null);
+  const onError = useRef(options.onError);
+  useEffect(() => {
+    onError.current = options.onError;
+  });
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
@@ -38,7 +42,9 @@ export function useAnalysis(service: AnalysisService) {
         if (!controller.signal.aborted) setState({ status: 'success', request, result });
       } catch (error) {
         if (isAbortError(error) || controller.signal.aborted) return;
-        setState({ status: 'error', request, error: toAnalysisError(error) });
+        const failure = toAnalysisError(error);
+        setState({ status: 'error', request, error: failure });
+        onError.current?.(failure);
       }
     },
     [service],

@@ -254,13 +254,14 @@ function Topics({ result, onSelect }: { result: AnalysisResult; onSelect: (selec
                       type="button"
                       className="kw"
                       aria-label={
-                        `${keyword.term}: ${formatCount(keyword.count)} comments in period ${period}. ` +
+                        // Starts with the visible text ("audio 175") so voice control can target it.
+                        `${keyword.term} ${formatCount(keyword.count)} comments in period ${period}: ` +
                         MOODS.map((m) => `${formatPercent(sentimentShare(keyword.sentiment, m), 0)} ${moodLabel(m)}`).join(', ')
                       }
                       onClick={() => onSelect({ kind: 'keyword', period, term: keyword.term })}
                     >
-                      <span>{keyword.term}</span>
-                      <MoodBar counts={keyword.sentiment} scale={keyword.count / max} />
+                      <span>{keyword.term}</span>{' '}
+                      <MoodBar counts={keyword.sentiment} scale={keyword.count / max} />{' '}
                       <span className="n">{formatCount(keyword.count)}</span>
                     </button>
                   </li>

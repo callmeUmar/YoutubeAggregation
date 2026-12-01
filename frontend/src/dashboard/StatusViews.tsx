@@ -1,52 +1,43 @@
 import type { AnalysisError, AnalysisErrorCode } from '../api/errors';
-import { Icon, type IconName } from '../components/Icon';
 import { formatResetTime } from '../lib/format';
 import './StatusViews.css';
 
-/* ------------------------------------------------------------------ */
-/* Errors                                                              */
-/* ------------------------------------------------------------------ */
-
 interface ErrorCopy {
-  icon: IconName;
   title: string;
   body: string;
   action: 'editChannel' | 'editDates' | 'retry' | null;
   actionLabel?: string;
 }
 
+/** Calm wording per error; the card sits in the step column, not over the page. */
 const ERROR_COPY: Record<AnalysisErrorCode, ErrorCopy> = {
+  // Normally handled by reopening step 1 with the message inline (see App).
   INVALID_CHANNEL: {
-    icon: 'search',
-    title: 'We couldn’t find that channel',
-    body: 'Check the spelling of the handle or paste the channel’s link from YouTube. Handles look like @creatorlab.',
+    title: "We couldn't find that channel",
+    body: 'Check the spelling of the handle, or paste the channel link from YouTube. Handles look like @creatorlab.',
     action: 'editChannel',
     actionLabel: 'Edit channel',
   },
   COMMENTS_UNAVAILABLE: {
-    icon: 'chat',
     title: 'No comments to analyze',
-    body: 'Comments are turned off, or no videos were published in these periods. Try wider date ranges.',
+    body: 'Comments are turned off on these videos, or no videos were published in these periods. Try wider dates.',
     action: 'editDates',
     actionLabel: 'Change dates',
   },
   QUOTA_EXHAUSTED: {
-    icon: 'clock',
     title: 'Daily YouTube quota reached',
-    body: 'The app has used today’s YouTube API allowance, so new channels can’t be fetched right now. Analyses that were already run can still be opened.',
+    body: "Today's YouTube allowance is used up, so new videos and comments can't be fetched. Analyses that already ran still open.",
     action: null,
   },
   NETWORK: {
-    icon: 'offline',
-    title: 'Can’t reach the analysis service',
-    body: 'Check your internet connection and try again. If the problem continues, the service may be down.',
+    title: "Can't reach the analysis service",
+    body: 'Check your connection and try again. If it keeps happening, the service may be down.',
     action: 'retry',
     actionLabel: 'Try again',
   },
   UNKNOWN: {
-    icon: 'alert',
     title: 'Something went wrong',
-    body: 'The analysis didn’t finish. Trying again usually helps.',
+    body: "The analysis didn't finish. Trying again usually helps.",
     action: 'retry',
     actionLabel: 'Try again',
   },
@@ -63,29 +54,25 @@ export function ErrorState({ error, onRetry, onEditChannel, onEditDates }: Error
   const copy = ERROR_COPY[error.code];
   const handler = { editChannel: onEditChannel, editDates: onEditDates, retry: onRetry };
   return (
-    <section className={`status-panel error error--${error.code}`} role="alert" aria-labelledby="error-title">
-      <div className="status-panel__icon status-panel__icon--error">
-        <Icon name={copy.icon} size={22} />
+    <section className="step notice" role="alert" aria-labelledby="notice-title">
+      <div className="pad">
+        <h2 id="notice-title">{copy.title}</h2>
+        <p className="hint">{copy.body}</p>
+        {error.code === 'QUOTA_EXHAUSTED' && error.retryAt && (
+          <p className="notice__meta">It resets at midnight Pacific time ({formatResetTime(error.retryAt)}).</p>
+        )}
+        {(error.code === 'UNKNOWN' || error.code === 'COMMENTS_UNAVAILABLE') && error.message && (
+          <p className="notice__detail">
+            <span className="visually-hidden">Details: </span>
+            {error.message}
+          </p>
+        )}
+        {copy.action && (
+          <button type="button" className="btn" onClick={handler[copy.action]}>
+            {copy.actionLabel}
+          </button>
+        )}
       </div>
-      <h2 id="error-title" className="status-panel__title">
-        {copy.title}
-      </h2>
-      <p className="status-panel__body">{copy.body}</p>
-      {error.code === 'QUOTA_EXHAUSTED' && error.retryAt && (
-        <p className="status-panel__meta">
-          Quota resets at midnight Pacific time ({formatResetTime(error.retryAt)}).
-        </p>
-      )}
-      <p className="status-panel__detail">
-        <span className="visually-hidden">Details: </span>
-        {error.message}
-      </p>
-      {copy.action && (
-        <button type="button" className="btn" onClick={handler[copy.action]}>
-          {copy.actionLabel}
-        </button>
-      )}
     </section>
   );
 }
-

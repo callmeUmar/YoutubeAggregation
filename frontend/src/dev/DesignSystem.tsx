@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { BrandMark } from '../components/Brand';
 import { FigureTile } from '../components/FigureTile';
 import { MoodBar } from '../components/MoodBar';
-import { DemoChip, MoodPill, PeriodTag } from '../components/MoodPill';
+import { DemoChip, MoodPill } from '../components/MoodPill';
 import { Panel } from '../components/Panel';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { MOODS, moodColor, moodLabel } from '../lib/mood';
@@ -93,8 +93,8 @@ export function DesignSystem() {
           {MOODS.map((m) => (
             <MoodPill key={m} sentiment={m} />
           ))}
-          <PeriodTag period="A" />
-          <PeriodTag period="B" />
+          <span className="tag">A</span>
+          <span className="tag">B</span>
         </div>
         <div className="ds__bars">
           <MoodBar counts={{ praise: 90, neutral: 40, criticism: 45 }} />

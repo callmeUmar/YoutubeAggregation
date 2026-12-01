@@ -41,7 +41,7 @@ export function Landing({ intro, onStart }: LandingProps) {
     howRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
 
   return (
-    <div className={leaving ? 'landing leaving' : 'landing'}>
+    <main className={leaving ? 'landing leaving' : 'landing'}>
       <section className={intro ? 'hero' : 'hero hero--still'} aria-label="Intro">
         {intro && (
           <div aria-hidden="true">
@@ -145,6 +145,6 @@ export function Landing({ intro, onStart }: LandingProps) {
           </div>
         </div>
       </section>
-    </div>
+    </main>
   );
 }

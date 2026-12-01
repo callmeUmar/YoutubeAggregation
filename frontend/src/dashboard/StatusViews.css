@@ -1,78 +1,16 @@
-.demo-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--demo-border);
-  border-radius: var(--radius-md);
-  background: var(--demo-bg);
-  color: var(--demo-text);
+/* A calm error card in the step column: the step card's frame, no alarm colours. */
+.notice h2 {
+  font-size: 22px;
+}
+.notice .hint {
+  margin-bottom: 12px;
+}
+.notice__meta {
+  margin: 0 0 12px;
+  font-weight: 500;
+}
+.notice__detail {
+  margin: 0 0 14px;
+  color: var(--mute);
   font-size: 14px;
-}
-
-.demo-banner svg {
-  flex: none;
-  margin-top: 2px;
-}
-
-.status-panel {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: var(--space-3);
-  padding: var(--space-10) var(--space-6);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-
-.status-panel__icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.status-panel__icon--error {
-  background: var(--danger-soft);
-  color: var(--bad-text);
-}
-
-.status-panel__title {
-  font-size: 19px;
-  font-weight: 650;
-  max-width: 36ch;
-}
-
-.status-panel__body {
-  max-width: 60ch;
-  color: var(--text-secondary);
-}
-
-.status-panel__meta {
-  font-size: 14px;
-  font-weight: 550;
-}
-
-.status-panel__detail {
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.error {
-  border-color: var(--danger-border);
-}
-
-.error--QUOTA_EXHAUSTED {
-  border-color: var(--warning-border);
-}
-
-.error--QUOTA_EXHAUSTED .status-panel__icon {
-  background: var(--warning-soft);
-  color: var(--warning-text);
 }

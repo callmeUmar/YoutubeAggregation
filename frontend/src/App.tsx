@@ -23,8 +23,13 @@ interface AppProps {
 
 /** The analysis app (#app): sticky bar, the four steps, then progress, an error or the results. */
 export function App({ service, today = localToday() }: AppProps) {
-  const { state, run, reset } = useAnalysis(service);
   const flow = useRef<StepFlowHandle>(null);
+  const { state, run, reset } = useAnalysis(service, {
+    // An unknown channel goes back to step 1 with the message inline, not to an error card.
+    onError: (error) => {
+      if (error.code === 'INVALID_CHANNEL') flow.current?.reopen(0, error.message);
+    },
+  });
   const isDemo = service.source === 'demo';
 
   return (

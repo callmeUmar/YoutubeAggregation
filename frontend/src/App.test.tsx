@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { AnalysisError } from './api/errors';
 import type { AnalysisService } from './api/service';
 import type { AnalysisResult } from './api/types';
 import { notableChanges } from './results/changes';
@@ -212,7 +213,7 @@ describe('results', () => {
     }
     const topB = expected.keywords.B[0]!;
     expect(
-      screen.getByRole('button', { name: new RegExp(`^${topB.term}: ${formatCount(topB.count)} comments in period B`) }),
+      screen.getByRole('button', { name: new RegExp(`^${topB.term} ${formatCount(topB.count)} comments in period B`) }),
     ).toBeInTheDocument();
   });
 });
@@ -251,7 +252,7 @@ describe('evidence drawer', () => {
     const { user } = setup();
     await analyze(user, '@creatorlab');
     const keyword = (await expectedResult()).keywords.B[0]!;
-    const row = await screen.findByRole('button', { name: new RegExp(`^${keyword.term}: .* in period B\\.`) });
+    const row = await screen.findByRole('button', { name: new RegExp(`^${keyword.term} [\\d,]+ comments in period B:`) });
 
     await user.click(row);
 
@@ -277,7 +278,7 @@ describe('evidence drawer', () => {
     const { user } = setup(real);
     await analyze(user, '@creatorlab');
     const keyword = (await expectedResult()).keywords.B[0]!;
-    await user.click(await screen.findByRole('button', { name: new RegExp(`^${keyword.term}: .* in period B\\.`) }));
+    await user.click(await screen.findByRole('button', { name: new RegExp(`^${keyword.term} [\\d,]+ comments in period B:`) }));
 
     const links = await within(dialog()).findAllByRole('link', { name: /Open on YouTube/ });
     expect(links[0]).toHaveAttribute('href', expect.stringMatching(/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}&lc=/));
@@ -289,7 +290,7 @@ describe('evidence drawer', () => {
     const { user } = setup();
     await analyze(user, '@creatorlab');
     const keyword = (await expectedResult()).keywords.B[0]!;
-    await user.click(await screen.findByRole('button', { name: new RegExp(`^${keyword.term}: .* in period B\\.`) }));
+    await user.click(await screen.findByRole('button', { name: new RegExp(`^${keyword.term} [\\d,]+ comments in period B:`) }));
     await within(dialog()).findByRole('list', { name: 'Comments' });
 
     await user.click(within(dialog()).getByRole('radio', { name: 'Not a fan' }));
@@ -403,6 +404,33 @@ describe('error states', () => {
     expect(await within(videos).findByRole('list', { name: 'Videos' })).toBeInTheDocument();
   });
 
+  const failingAnalysis = (error: AnalysisError): AnalysisService => {
+    const base = createMockAnalysisService({ latencyMs: 0, now: () => NOW });
+    return { ...base, runAnalysis: () => Promise.reject(error) };
+  };
+
+  it('an unknown channel from the analysis reopens step 1 inline instead of showing a card', async () => {
+    const { user } = setup(failingAnalysis(new AnalysisError('INVALID_CHANNEL', 'No YouTube channel matches @creatorlab.')));
+    await analyze(user, '@creatorlab');
+
+    await waitFor(() => expect(step('Channel')).not.toHaveClass('done'));
+    expect(within(step('Channel')).getByText('No YouTube channel matches @creatorlab.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Channel' })).toHaveFocus());
+  });
+
+  it('a quota error from the analysis is a calm card with the reset time and no button', async () => {
+    const error = new AnalysisError('QUOTA_EXHAUSTED', 'Quota used up.', { retryAt: '2026-11-12T08:00:00Z' });
+    const { user } = setup(failingAnalysis(error));
+    await analyze(user, '@creatorlab');
+
+    const card = await screen.findByRole('alert');
+    expect(card).toHaveTextContent('Daily YouTube quota reached');
+    expect(card).toHaveTextContent(/resets at midnight Pacific time/);
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    expect(card.closest('.col')).not.toBeNull(); // inside the step column, not over the page
+  });
+
   it('offers a retry for network failures', async () => {
     let calls = 0;
     const base = createMockAnalysisService({ latencyMs: 0, now: () => NOW });
@@ -417,7 +445,7 @@ describe('error states', () => {
     await analyze(user, '@creatorlab');
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Can’t reach the analysis service');
+    expect(alert).toHaveTextContent("Can't reach the analysis service");
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByRole('note', { name: 'Demo data notice' })).toBeInTheDocument());
     expect(calls).toBe(2);

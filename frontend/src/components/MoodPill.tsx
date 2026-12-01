@@ -1,4 +1,4 @@
-import type { PeriodId, Sentiment } from '../api/types';
+import type { Sentiment } from '../api/types';
 import { moodColor, moodLabel, moodOnColor } from '../lib/mood';
 import './components.css';
 
@@ -9,10 +9,6 @@ export function MoodPill({ sentiment }: { sentiment: Sentiment }) {
       {moodLabel(sentiment)}
     </span>
   );
-}
-
-export function PeriodTag({ period }: { period: PeriodId }) {
-  return <span className="tag">Period {period}</span>;
 }
 
 /** Quiet marker that the numbers are generated demo data. Reads "Demo" on narrow phones. */

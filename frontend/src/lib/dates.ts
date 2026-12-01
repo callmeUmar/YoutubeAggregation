@@ -73,17 +73,6 @@ export function formatRange(range: DateRange): string {
   return `${start} – ${formatDate(range.end)}`;
 }
 
-export interface ComparisonPreset {
-  id: string;
-  label: string;
-  days: number;
-}
-
-export const COMPARISON_PRESETS: readonly ComparisonPreset[] = [
-  { id: '30', label: 'Last 30 days vs previous 30', days: 30 },
-  { id: '90', label: 'Last 90 days vs previous 90', days: 90 },
-  { id: '180', label: 'Last 180 days vs previous 180', days: 180 },
-];
 
 /** Period B ends today; period A is the same length immediately before it. */
 export function presetRanges(days: number, today: string): { periodA: DateRange; periodB: DateRange } {

@@ -288,20 +288,3 @@ button.chip:hover {
 .choice__option:hover input:not(:checked) + .chip {
   border-color: var(--line);
 }
-
-/* TRANSITIONAL: chart legends in the not-yet-rebuilt dashboard. */
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  color: var(--mute);
-}
-.legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}

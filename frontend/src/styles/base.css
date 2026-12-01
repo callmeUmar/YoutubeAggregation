@@ -142,32 +142,3 @@ table {
     border: 1px solid CanvasText;
   }
 }
-
-/* ------------------------------------------------------------------ */
-/* TRANSITIONAL: used by screens not rebuilt yet. Removed in step 6.    */
-/* ------------------------------------------------------------------ */
-
-h4,
-p {
-  margin: 0;
-}
-
-.container {
-  width: 100%;
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 0 var(--space-6);
-}
-
-@media (max-width: 640px) {
-  .container {
-    padding: 0 var(--space-4);
-  }
-}
-
-.swatch--A {
-  background: var(--period-a);
-}
-.swatch--B {
-  background: var(--period-b);
-}

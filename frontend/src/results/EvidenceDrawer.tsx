@@ -37,7 +37,7 @@ interface Props {
 export function EvidenceDrawer({ selection, service, analysisKey, isDemo, onClose }: Props) {
   const [open, setOpen] = useState(false);
   const shade = useRef<HTMLDivElement>(null);
-  const drawer = useRef<HTMLElement>(null);
+  const drawer = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const closing = useRef(false);
 
@@ -96,7 +96,7 @@ export function EvidenceDrawer({ selection, service, analysisKey, isDemo, onClos
         if (event.target === event.currentTarget) close();
       }}
     >
-      <aside ref={drawer} className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" onKeyDown={trapFocus}>
+      <div ref={drawer} className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" aria-describedby="drawer-sub" onKeyDown={trapFocus}>
         <header>
           <h3 id="drawer-title">{selectionTitle(selection)}</h3>
           <button ref={closeButton} type="button" className="ghost" onClick={close}>
@@ -104,7 +104,7 @@ export function EvidenceDrawer({ selection, service, analysisKey, isDemo, onClos
           </button>
         </header>
         <DrawerComments selection={selection} service={service} analysisKey={analysisKey} isDemo={isDemo} />
-      </aside>
+      </div>
     </div>,
     document.body,
   );
@@ -124,7 +124,7 @@ function DrawerComments({
 
   return (
     <>
-      <p className="sub" aria-live="polite">
+      <p id="drawer-sub" className="sub" aria-live="polite">
         {comments.status === 'success'
           ? selectionSummary(selection, comments.total, selection.kind === 'sentiment' ? null : activeMood)
           : comments.status === 'error'
