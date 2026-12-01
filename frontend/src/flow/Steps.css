@@ -1,7 +1,7 @@
 /*
  * The step flow and the analyzing screen. Values are copied from
  * design/aggregator-concept.html (.col, .step, .sum, .done, .body, .inner,
- * .pad, .hint, .row, inputs, .err, .vids, .thumb, #run, .meter, .ticks).
+ * .pad, .hint, .row, inputs, .err, .vids, .thumb, #run, .ticks).
  * Additions are marked.
  */
 
@@ -211,26 +211,11 @@
   font-size: 26px;
   font-weight: 900;
 }
-.meter {
-  height: 6px;
-  border-radius: 9px;
-  background: var(--chip);
-  overflow: hidden;
-  margin: 18px auto 14px;
-  max-width: 420px;
-}
-.meter i {
-  display: block;
-  height: 100%;
-  width: 0;
-  background: var(--red);
-  transition: width 0.4s;
-}
 .ticks {
   list-style: none;
   padding: 0;
-  margin: 0 auto;
-  max-width: 320px;
+  margin: 18px auto 0;
+  max-width: 360px;
   text-align: left;
   color: var(--mute);
 }
@@ -244,6 +229,88 @@
   content: '✓ ';
   color: var(--good);
   font-weight: 700;
+}
+
+/*
+ * Addition (not in the concept): live progress under the active step. A
+ * slow pulse marks the step that's running (well under 3 flashes per second);
+ * the bar is indeterminate while comments are found, determinate while
+ * their mood is read. Reduced motion: no pulse, no sliding, bars jump.
+ */
+.ticks li.now {
+  color: var(--ink);
+}
+.ticks li.now::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+  margin: 0 8px 1px 2px;
+  animation: run-pulse 1.6s ease-in-out infinite;
+}
+@keyframes run-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+}
+.live {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 6px 18px;
+  font-size: 14px;
+}
+.live__bar {
+  position: relative;
+  height: 6px;
+  margin-bottom: 4px;
+  border-radius: 9px;
+  background: var(--chip);
+  overflow: hidden;
+}
+.live__bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--red);
+  transition: width 0.6s ease;
+}
+.live__bar--busy i {
+  position: absolute;
+  width: 35%;
+  animation: run-busy 1.4s ease-in-out infinite;
+}
+@keyframes run-busy {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+.live__numbers {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.live__fresh {
+  color: var(--mute);
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticks li.now::before {
+    animation: none;
+  }
+  .live__bar i {
+    transition: none;
+  }
+  .live__bar--busy i {
+    left: 0;
+    width: 100%;
+    opacity: 0.35;
+    animation: none;
+  }
 }
 
 @media (max-width: 600px) {

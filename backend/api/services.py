@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.analysis.keywords import MIN_MENTIONS, TOP_N
 from backend.analysis.labels import Labeler, default_labeler
 from backend.config import Settings
+from backend.jobs.pipeline import PROGRESS_INTERVAL
 from backend.jobs.runner import JobRunner
 from backend.youtube.client import YouTubeApi
 from backend.youtube.errors import MissingApiKey
@@ -27,6 +28,7 @@ class Services:
     runner: JobRunner
     keyword_min_mentions: int = MIN_MENTIONS
     keywords_per_period: int = TOP_N
+    progress_interval: float = PROGRESS_INTERVAL  # seconds between a job's progress writes within a phase
     start_lock: threading.Lock = field(default_factory=threading.Lock)  # POST /analyses check-then-start
 
 
@@ -38,6 +40,7 @@ class ServiceOverrides:
     labeler: Labeler | None = None
     inline_jobs: bool = False
     keyword_min_mentions: int | None = None
+    progress_interval: float | None = None  # 0 = write every progress update
 
 
 class _NoKeyApi:
@@ -68,4 +71,5 @@ def build_services(
         labeler=o.labeler or default_labeler(settings.sentiment_batch_size),
         runner=JobRunner(inline=o.inline_jobs),
         keyword_min_mentions=o.keyword_min_mentions or MIN_MENTIONS,
+        progress_interval=PROGRESS_INTERVAL if o.progress_interval is None else o.progress_interval,
     )

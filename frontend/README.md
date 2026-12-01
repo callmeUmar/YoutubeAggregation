@@ -40,7 +40,8 @@ Port 5173 matches the backend's default `CORS_ORIGINS`.
 
 ### Demo channels
 
-Any valid handle produces a deterministic demo analysis. These reserved handles
+Any valid handle produces a deterministic demo analysis. A first analysis takes about 20 s, so the live progress can be
+checked without a backend; repeating the same request is instant, like the backend's cache. These reserved handles
 reproduce each error state (they also appear as chips under the form):
 
 | Channel | Shows |
@@ -74,7 +75,9 @@ npm run check        # all of the above + build
 Tests cover:
 
 - `src/Root.test.tsx`: hash routing (landing, `#app`, reload, Back), the intro, the scroll cue's focus, reduced motion.
-- `src/App.test.tsx`: the step flow (collapse, Edit, validation, chips, Enter, video selection), the analyzing checklist, results, the evidence drawer from every entry point, and every error state.
+- `src/App.test.tsx`: the step flow (collapse, Edit, validation, chips, Enter, video selection), live progress on a slow run and none on a cached one, results, the evidence drawer from every entry point, and every error state.
+- `src/flow/Analyzing.test.tsx`, `src/flow/liveProgress.test.ts`: the analyzing screen. They cover the step text, nothing in the first second, the
+  indeterminate-to-determinate bar with its ARIA values, the time-left rules, the stale message and the 15-second announcements.
 - `src/results/*.test.ts`: the headline rules and the "What notably changed" selection.
 - `src/styles/contrast.test.ts`: every text/fill colour pair in `tokens.css` meets WCAG AA in both themes.
 - `src/lib/*.test.ts`, `src/mock/*.test.ts`, `src/api/*.test.ts`: validation, the mood map, the demo data, the HTTP client and error mapping.
@@ -86,7 +89,7 @@ design/           The approved concept (source of truth for look, copy and motio
 src/
   Root.tsx        Hash routing: landing (no hash) or the app (#app)
   landing/        Intro (melt, drips, colour flash), how it works, "Start analyzing"
-  flow/           Sticky bar, the four step cards, the analyzing checklist
+  flow/           Sticky bar, the four step cards, the analyzing checklist with live progress (liveProgress.ts: its rules)
   results/        Headline, figures, mood charts, what changed, topics, evidence drawer
   components/     Shared pieces: buttons, chips, panel, figure tile, mood pill/bar, brand mark
   api/            Typed contract: types, AnalysisService, HTTP client, error mapping

@@ -1,9 +1,9 @@
 import type {
-  AnalysisProgress,
   AnalysisRequest,
   AnalysisResult,
   CommentFilter,
   CommentPage,
+  AnalysisUpdate,
   DataSource,
   VideoRequest,
   VideoSummary,
@@ -11,7 +11,8 @@ import type {
 
 export interface RunAnalysisOptions {
   signal?: AbortSignal;
-  onProgress?: (progress: AnalysisProgress) => void;
+  /** Called with each new status while the analysis runs, and once more when it is done. */
+  onProgress?: (update: AnalysisUpdate) => void;
 }
 
 export interface RequestOptions {
@@ -24,7 +25,7 @@ export interface RequestOptions {
  * Phase 1 ships a deterministic mock (`src/mock/mockAnalysisService.ts`).
  * A FastAPI-backed implementation should:
  *   - `runAnalysis`: `POST /analyses`, then poll `GET /analyses/{key}` until
- *     `status` is `done` or `error`, reporting `progress`/`step` via onProgress.
+ *     `status` is `done` or `error`, reporting `status`/`step`/`progress` via onProgress.
  *   - `getComments`: `GET /analyses/{key}/comments` with the filter as query params.
  *   - Reject with `AnalysisError` (see ./errors.ts) for every failure.
  * See docs/api-contract.md for the proposed payloads and open questions.

@@ -12,6 +12,7 @@ from backend.api.errors import ApiError, job_error_body
 from backend.api.evidence import comment_page
 from backend.api.schemas import (
     AnalysisJob,
+    AnalysisProgress,
     AnalysisRequest,
     AnalysisResult,
     ApiErrorCode,
@@ -56,12 +57,25 @@ def job_view(analysis: Analysis) -> AnalysisJob:
     return AnalysisJob(
         key=analysis.key,
         status=status,
-        progress=analysis.progress,
         step=analysis.step,
-        phase=analysis.phase,  # type: ignore[arg-type]
-        comments_found=analysis.comments_found,
+        progress=progress_view(analysis),
         error=error,
         result=result,
+    )
+
+
+def progress_view(analysis: Analysis) -> AnalysisProgress | None:
+    """The row's live progress; None until the job has started a phase (queued)."""
+    if analysis.phase is None:
+        return None
+    return AnalysisProgress(
+        phase=analysis.phase,  # type: ignore[arg-type]
+        videos_done=analysis.videos_done,
+        videos_total=analysis.videos_total,
+        comments_found=analysis.comments_found,
+        comments_labeled=analysis.comments_labeled,
+        comments_to_label=analysis.comments_to_label,
+        updated_at=analysis.updated_at,
     )
 
 
@@ -109,6 +123,8 @@ def start_analysis(body: AnalysisRequest, request: Request, response: Response, 
         analysis.step = "Queued"
         analysis.phase = None
         analysis.comments_found = None
+        analysis.videos_done = analysis.videos_total = None
+        analysis.comments_labeled = analysis.comments_to_label = None
         analysis.error_code = None
         analysis.error_message = None
         analysis.result_json = None

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AnalysisError } from '../api/errors';
-import { type AnalysisRequest, PERIOD_IDS, SENTIMENTS } from '../api/types';
+import { type AnalysisRequest, type AnalysisUpdate, PERIOD_IDS, SENTIMENTS } from '../api/types';
 import { createMockAnalysisService, nextPacificMidnight } from './mockAnalysisService';
 
 const NOW = new Date('2026-11-11T18:00:00Z');
@@ -134,7 +134,7 @@ describe('mock analysis service', () => {
     });
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    expect(steps[0]).toBe('Queued');
+    expect(steps[0]).toBe('Listing videos'); // the first phase; the hook itself shows the queued state
   });
 
   it('rejects comment requests for unknown analyses', async () => {
@@ -194,14 +194,50 @@ describe('mock: videos, exclusions, likes and phases (same additions as the back
     }
   });
 
-  it('reports phases in order, with the comment count once comments are read', async () => {
-    const progress: Array<[string | null, number | null]> = [];
-    const result = await makeService().runAnalysis(request, {
-      onProgress: (p) => progress.push([p.phase, p.commentsFound]),
-    });
+  it('reports every phase in order, each count null until its phase and then only rising', async () => {
+    const updates: AnalysisUpdate[] = [];
+    const result = await makeService().runAnalysis(request, { onProgress: (u) => updates.push(u) });
     const found = result.periods.A.commentCount + result.periods.B.commentCount;
-    expect(progress.map(([phase]) => phase)).toEqual([null, 'videos', 'videos', 'comments', 'mood', 'keywords', 'keywords']);
-    expect(progress.map(([, count]) => count)).toEqual([null, null, null, found, found, found, found]);
+    const live = updates.map((u) => u.progress!);
+
+    expect([...new Set(live.map((p) => p.phase))]).toEqual(['videos', 'comments', 'mood', 'keywords']);
+    expect(updates.at(-1)!.status).toBe('done');
+    for (const p of live.filter((p) => p.phase === 'videos')) expect(p.videosTotal ?? p.commentsFound).toBeNull();
+    for (const p of live.filter((p) => p.phase === 'comments')) expect(p.commentsToLabel).toBeNull();
+    const fields = ['videosDone', 'commentsFound', 'commentsLabeled'] as const;
+    for (const field of fields) {
+      const values = live.map((p) => p[field] ?? 0);
+      expect(values).toEqual([...values].sort((a, b) => a - b));
+    }
+    expect(live.at(-1)).toMatchObject({ commentsFound: found, commentsLabeled: found, commentsToLabel: found });
+  });
+
+  it('takes about 20 s on a first run, and repeats instantly like a cached backend run', async () => {
+    vi.useFakeTimers({ now: new Date('2026-11-11T12:00:00Z') });
+    try {
+      const service = createMockAnalysisService({ now: () => new Date('2026-11-11T12:00:00Z') });
+      const mood: string[] = [];
+      let done = false;
+      const first = service
+        .runAnalysis(request, {
+          onProgress: (u) => u.progress?.phase === 'mood' && mood.push(u.progress.updatedAt),
+        })
+        .then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_500);
+      await first;
+      // Labeling spans more than 30 s of "server" time, so the time-left estimate shows in the demo.
+      expect(Date.parse(mood.at(-1)!) - Date.parse(mood[0]!)).toBeGreaterThan(30_000);
+
+      const repeat: AnalysisUpdate[] = [];
+      const again = service.runAnalysis(request, { onProgress: (u) => repeat.push(u) });
+      await vi.advanceTimersByTimeAsync(300);
+      await again;
+      expect(repeat.map((u) => u.status)).toEqual(['done']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists videos with the same demo errors, except comments being unavailable', async () => {

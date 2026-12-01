@@ -233,8 +233,10 @@ and the error envelope are in `backend/api/schemas.py` and
 - `POST /analyses` resolves the channel, then returns `202` and starts a
   background job. Unticked videos go in `excludedVideoIds`. It returns `200` if the same analysis is running or
   finished within `ANALYSIS_TTL_HOURS`.
-- `GET /analyses/{key}` reports `status`, `progress`, `step`, `phase` and
-  `commentsFound`, then the result.
+- `GET /analyses/{key}` reports `status`, `step` and a live `progress` object
+  (phase, videos done of total, comments found, comments labeled of those that
+  need the model, `updatedAt`), then the result. The job writes progress at
+  most every ~2 seconds, and at once on a new phase.
 - `GET /analyses/{key}/comments` lists the comments behind any number on the
   dashboard.
 
@@ -387,7 +389,7 @@ _Not run yet: it needs hand labels from step 2._
 | `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at`, `comments_capped` (thread cap hit, so stored comments are partial) |
 | `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `author_name` (YouTube display name; NULL for comments stored before it existed), `like_count`, **`published_at`** |
 | `comment_labels` | `comment_id`, `model_version` | Sentiment `label` + `confidence` per comment and model version; reused across analyses |
-| `analyses`    | `key`           | Deterministic hash of channel + both periods (+ excluded videos); the periods themselves, `excluded_video_ids`, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100, `step`, `phase`, `comments_found`, `error_code`, `error_message`, `result_json`, `updated_at` |
+| `analyses`    | `key`           | Deterministic hash of channel + both periods (+ excluded videos); the periods themselves, `excluded_video_ids`, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100 (internal), `step`, live progress (`phase`, `videos_done`, `videos_total`, `comments_found`, `comments_labeled`, `comments_to_label`), `error_code`, `error_message`, `result_json`, `updated_at` |
 | `quota_usage` | `day`           | Units spent per Pacific-time quota day |
 
 The comment date and the video publish date are both stored, so grouping can

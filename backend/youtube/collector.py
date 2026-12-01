@@ -126,7 +126,14 @@ def sync_comments(
             result = _guard_quota(
                 session,
                 report,
-                lambda v=video: sync_video_comments(session, api, v, settings.max_threads_per_video, now),
+                lambda v=video, d=done: sync_video_comments(
+                    session,
+                    api,
+                    v,
+                    settings.max_threads_per_video,
+                    now,
+                    on_page=lambda: progress("fetching_comments", d, len(videos)),
+                ),
             )
             if result is not None and result.cap_hit:
                 report.threads_cap_hit.append(video.id)

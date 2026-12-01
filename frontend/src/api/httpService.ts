@@ -24,7 +24,7 @@ const DEFAULT_POLL_MS = 1000;
 /**
  * The real backend (see docs/api-contract.md):
  *   - `runAnalysis`: `POST /analyses`, then poll `GET /analyses/{key}` until
- *     `done` or `error`, reporting status/progress/step through `onProgress`.
+ *     `done` or `error`, reporting status/step/progress through `onProgress`.
  *   - `getComments`: `GET /analyses/{key}/comments` with the filter as query params.
  * Every failure rejects with an `AnalysisError`; an abort rejects with the
  * `AbortError` itself, which the hooks ignore.
@@ -76,14 +76,13 @@ export function createHttpAnalysisService(options: HttpServiceOptions): Analysis
       for (;;) {
         if (job.status === 'done') {
           if (!job.result) throw new AnalysisError('UNKNOWN', 'The analysis finished without a result.');
-          onProgress?.({ status: 'done', progress: 100, step: job.step, phase: job.phase, commentsFound: job.commentsFound });
+          onProgress?.({ status: 'done', step: job.step, progress: job.progress });
           return job.result;
         }
         if (job.status === 'error') {
           throw job.error ? fromApiError(job.error) : new AnalysisError('UNKNOWN', 'The analysis failed.');
         }
-        const { status, progress, step, phase, commentsFound } = job;
-        onProgress?.({ status, progress, step, phase, commentsFound });
+        onProgress?.({ status: job.status, step: job.step, progress: job.progress });
         await sleep(pollMs, signal);
         job = await call<AnalysisJob>('GET', `/analyses/${encodeURIComponent(job.key)}`, undefined, signal);
       }

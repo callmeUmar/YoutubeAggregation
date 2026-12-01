@@ -127,6 +127,17 @@ def test_timestamps_serialize_as_utc_with_z() -> None:
     assert _wire(job)["result"]["generatedAt"] == "2026-11-11T18:00:00Z"
 
 
+# A running job's progress object at the start of the mood phase.
+PROGRESS: dict[str, Any] = {
+    "phase": "mood",
+    "videosDone": 12,
+    "videosTotal": 12,
+    "commentsFound": 5972,
+    "commentsLabeled": 0,
+    "commentsToLabel": 4100,
+    "updatedAt": "2026-11-11T18:00:00Z",
+}
+
 def _result() -> dict[str, Any]:
     result: dict[str, Any] = _fixture("analysis_job_done.json")["result"]
     return result
@@ -172,7 +183,7 @@ def test_period_label_must_match_its_key() -> None:
 def test_job_status_must_match_result_and_error(
     status: str, error: dict[str, str] | None, with_result: bool, message: str
 ) -> None:
-    job = {"key": "k", "status": status, "progress": 0, "step": None, "phase": None, "commentsFound": None, "error": error}
+    job = {"key": "k", "status": status, "step": None, "progress": None, "error": error}
     job["result"] = _result() if with_result else None
     with pytest.raises(ValidationError, match=message):
         AnalysisJob.model_validate(job)
@@ -183,10 +194,8 @@ def test_failed_job_carries_the_error_envelope() -> None:
         {
             "key": "k",
             "status": "error",
-            "progress": 40,
             "step": "Fetching comments",
-            "phase": "comments",
-            "commentsFound": 1200,
+            "progress": {**PROGRESS, "phase": "comments", "videosDone": 3, "videosTotal": 12, "commentsFound": 1200},
             "error": {"code": "COMMENTS_UNAVAILABLE", "message": "No videos were published in these periods."},
         }
     )
@@ -256,14 +265,17 @@ def test_video_query_uses_the_same_period_rules() -> None:
         )
 
 
-def test_like_count_and_phase_are_required_on_the_wire() -> None:
+def test_like_count_and_the_progress_object_are_required_on_the_wire() -> None:
     result = _result()
     del result["periods"]["A"]["likeCount"]
     with pytest.raises(ValidationError, match="likeCount"):
         AnalysisResult.model_validate(result)
+    running = {"key": "k", "status": "running", "step": None}
+    with pytest.raises(ValidationError, match="progress"):
+        AnalysisJob.model_validate(running)  # null is allowed (queued), missing is not
     with pytest.raises(ValidationError, match="phase"):
-        AnalysisJob.model_validate({"key": "k", "status": "queued", "progress": 0, "step": None, "commentsFound": None})
-    with pytest.raises(ValidationError, match="phase"):
-        AnalysisJob.model_validate(
-            {"key": "k", "status": "queued", "progress": 0, "step": None, "phase": "bogus", "commentsFound": None}
-        )
+        AnalysisJob.model_validate({**running, "progress": {**PROGRESS, "phase": "bogus"}})
+    with pytest.raises(ValidationError, match="updatedAt"):
+        AnalysisJob.model_validate({**running, "progress": {k: v for k, v in PROGRESS.items() if k != "updatedAt"}})
+    with pytest.raises(ValidationError, match="commentsLabeled"):
+        AnalysisJob.model_validate({**running, "progress": {**PROGRESS, "commentsLabeled": -1}})

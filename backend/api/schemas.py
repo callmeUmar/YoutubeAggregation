@@ -294,15 +294,29 @@ class ErrorResponse(ApiModel):
     error: ApiErrorBody
 
 
+class AnalysisProgress(ApiModel):
+    """Live progress of a job: the phase running now (or reached last) and its counts so far.
+
+    Each count is None until the phase that sets it starts, then keeps its last value.
+    The job writes this at most every ~2 seconds (at once on a new phase), never per comment.
+    """
+
+    phase: Phase
+    videos_done: NonNegative | None  # comments phase: videos whose comments are read...
+    videos_total: NonNegative | None  # ...of the videos selected (known from the comments phase on)
+    comments_found: NonNegative | None  # comments collected so far (live while reading comments)
+    comments_labeled: NonNegative | None  # mood phase: comments labeled so far...
+    comments_to_label: NonNegative | None  # ...of those that need the model (already-labeled ones are skipped)
+    updated_at: datetime  # when the job last reported progress (UTC)
+
+
 class AnalysisJob(ApiModel):
     """Response of `POST /analyses` and `GET /analyses/{key}`."""
 
     key: str
     status: AnalysisStatus
-    progress: Annotated[int, Field(ge=0, le=100)]
     step: str | None  # human-readable, e.g. "Fetching comments (12 of 40 videos)"
-    phase: Phase | None  # the part running now (or reached last); None while queued
-    comments_found: NonNegative | None  # comments collected so far; None until known
+    progress: AnalysisProgress | None  # None while queued
     error: ApiErrorBody | None = None  # set iff status == "error"
     result: AnalysisResult | None = None  # set iff status == "done"
 

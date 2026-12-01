@@ -174,16 +174,29 @@ describe('step flow', () => {
     expect(screen.getByRole('textbox', { name: 'Channel' })).toHaveValue('@creatorlab');
   });
 
-  it('shows the analyzing checklist while the job runs', async () => {
-    const { user } = setup(createMockAnalysisService({ latencyMs: 300, now: () => NOW }));
+  it('shows live progress on a slow run, and no bar at all when a repeat is served from cache', async () => {
+    const { user } = setup(createMockAnalysisService({ latencyMs: 1600, now: () => NOW }));
     await analyze(user, '@creatorlab');
 
-    expect(screen.getByRole('heading', { name: 'Reading the comments…' })).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
-    expect(screen.getByText('Finding videos in both periods')).toBeInTheDocument();
-    expect(await screen.findByText(/^Reading [\d,]+ comments and replies/)).toBeInTheDocument();
+    const run = screen.getByRole('region', { name: 'Reading the comments…' });
+    for (const label of ['Finding videos', 'Reading comments', 'Reading the mood of comments', 'Putting results together']) {
+      expect(within(run).getByText(label)).toBeInTheDocument();
+    }
+    expect(within(run).queryByRole('progressbar')).not.toBeInTheDocument(); // not in the first second
+    expect(await within(run).findByRole('progressbar', {}, { timeout: 2000 })).toBeInTheDocument();
     expect(await screen.findByRole('note', { name: 'Demo data notice' }, { timeout: 3000 })).toBeInTheDocument();
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+
+    // The same request again: the mock answers from its cache in 0.3 s, like the backend's reuse.
+    await user.click(screen.getByRole('button', { name: 'New analysis' }));
+    let barSeen = false;
+    const observer = new MutationObserver(() => {
+      barSeen ||= document.querySelector('[role="progressbar"]') !== null;
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    await analyze(user, '@creatorlab');
+    expect(await screen.findByRole('note', { name: 'Demo data notice' }, { timeout: 3000 })).toBeInTheDocument();
+    observer.disconnect();
+    expect(barSeen).toBe(false);
   });
 });
 

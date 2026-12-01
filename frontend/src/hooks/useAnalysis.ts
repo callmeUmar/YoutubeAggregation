@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type AnalysisError, isAbortError, toAnalysisError } from '../api/errors';
 import type { AnalysisService } from '../api/service';
-import type { AnalysisProgress, AnalysisRequest, AnalysisResult } from '../api/types';
+import type { AnalysisRequest, AnalysisResult, AnalysisUpdate } from '../api/types';
 
 export type AnalysisState =
   | { status: 'idle' }
-  | { status: 'loading'; request: AnalysisRequest; progress: AnalysisProgress }
+  | { status: 'loading'; request: AnalysisRequest; update: AnalysisUpdate }
   | { status: 'success'; request: AnalysisRequest; result: AnalysisResult }
   | { status: 'error'; request: AnalysisRequest; error: AnalysisError };
 
-const INITIAL_PROGRESS: AnalysisProgress = { status: 'queued', progress: 0, step: 'Queued', phase: null, commentsFound: null };
+const QUEUED: AnalysisUpdate = { status: 'queued', step: 'Queued', progress: null };
 
 /**
  * Runs one analysis at a time. Starting a new run aborts the previous one, so
@@ -30,13 +30,13 @@ export function useAnalysis(service: AnalysisService, options: { onError?: (erro
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
-      setState({ status: 'loading', request, progress: INITIAL_PROGRESS });
+      setState({ status: 'loading', request, update: QUEUED });
 
       try {
         const result = await service.runAnalysis(request, {
           signal: controller.signal,
-          onProgress: (progress) => {
-            if (!controller.signal.aborted) setState({ status: 'loading', request, progress });
+          onProgress: (update) => {
+            if (!controller.signal.aborted) setState({ status: 'loading', request, update });
           },
         });
         if (!controller.signal.aborted) setState({ status: 'success', request, result });

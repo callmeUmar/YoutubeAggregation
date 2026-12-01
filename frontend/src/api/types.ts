@@ -149,21 +149,38 @@ export interface AnalysisResult {
 
 export type AnalysisStatus = 'queued' | 'running' | 'done' | 'error';
 
-/** Progress of a running analysis, matching the backend's `analyses` table. */
+/**
+ * Live progress of an analysis (`AnalysisJob.progress`). Each count is null
+ * until the phase that sets it starts, then keeps its last value.
+ */
 export interface AnalysisProgress {
-  status: AnalysisStatus;
-  /** 0–100. */
-  progress: number;
-  /** Human-readable step, e.g. "Fetching comments". */
-  step: string | null;
-  /** The part running now (or reached last); null while queued. */
-  phase: Phase | null;
-  /** Comments collected so far (live while reading comments); null until known. */
+  /** The part running now (or reached last). */
+  phase: Phase;
+  /** Comments phase: videos whose comments are read so far… */
+  videosDone: number | null;
+  /** …of the videos selected. */
+  videosTotal: number | null;
+  /** Comments collected so far (updates per page while reading comments). */
   commentsFound: number | null;
+  /** Mood phase: comments labeled so far… */
+  commentsLabeled: number | null;
+  /** …of those that need the model (comments labeled before are skipped; 0 if none). */
+  commentsToLabel: number | null;
+  /** ISO 8601 UTC: when the job last reported progress. */
+  updatedAt: string;
+}
+
+/** What `onProgress` reports while an analysis runs. */
+export interface AnalysisUpdate {
+  status: AnalysisStatus;
+  /** Human-readable step from the backend, e.g. "Fetching comments (3 of 40 videos)". For logs; don't parse. */
+  step: string | null;
+  /** Null while queued. */
+  progress: AnalysisProgress | null;
 }
 
 /** Response of `POST /analyses` and `GET /analyses/{key}`. */
-export interface AnalysisJob extends AnalysisProgress {
+export interface AnalysisJob extends AnalysisUpdate {
   key: string;
   /** Set exactly when `status` is `error`. Map it with `fromApiError` (./errors.ts). */
   error: ApiErrorBody | null;

@@ -1,10 +1,16 @@
 {
   "key": "ca6139eed42d4ad1ae52ce4047d3034fddc337ae5fd27655c8156023ad87f931",
   "status": "done",
-  "progress": 100,
   "step": "Done",
-  "phase": "keywords",
-  "commentsFound": 5972,
+  "progress": {
+    "phase": "keywords",
+    "videosDone": 87,
+    "videosTotal": 87,
+    "commentsFound": 5972,
+    "commentsLabeled": 5972,
+    "commentsToLabel": 5972,
+    "updatedAt": "2026-11-11T18:00:00Z"
+  },
   "error": null,
   "result": {
     "key": "ca6139eed42d4ad1ae52ce4047d3034fddc337ae5fd27655c8156023ad87f931",

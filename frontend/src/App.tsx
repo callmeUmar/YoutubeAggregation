@@ -12,7 +12,7 @@ import './App.css';
 // Charts (Recharts) are only needed once a result exists; keep them out of the first load.
 const Results = lazy(() => import('./results/Results').then((m) => ({ default: m.Results })));
 
-const RENDERING = { status: 'done', progress: 100, step: 'Preparing charts', phase: 'keywords', commentsFound: null } as const;
+const RENDERING = { status: 'done', step: 'Preparing charts', progress: null } as const;
 const DEMO_CHANNELS = [DEMO_SUCCESS_CHANNEL, ...Object.keys(DEMO_ERROR_CHANNELS)];
 
 interface AppProps {
@@ -55,7 +55,7 @@ export function App({ service, today = localToday() }: AppProps) {
           onReopen={reset}
         />
 
-        {state.status === 'loading' && <Analyzing progress={state.progress} />}
+        {state.status === 'loading' && <Analyzing update={state.update} />}
         {state.status === 'error' && (
           <div className="col">
             <ErrorState
@@ -67,7 +67,7 @@ export function App({ service, today = localToday() }: AppProps) {
           </div>
         )}
         {state.status === 'success' && (
-          <Suspense fallback={<Analyzing progress={RENDERING} />}>
+          <Suspense fallback={<Analyzing update={RENDERING} />}>
             <Results key={state.result.key} result={state.result} service={service} today={today} />
           </Suspense>
         )}

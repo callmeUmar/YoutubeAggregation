@@ -183,6 +183,10 @@ class Analysis(Base):
         CheckConstraint("period_b_from <= period_b_to", name="period_b_order"),
         CheckConstraint("phase IN ('videos', 'comments', 'mood', 'keywords')", name="phase"),
         CheckConstraint("comments_found >= 0", name="comments_found_non_negative"),
+        CheckConstraint("videos_done >= 0", name="videos_done_non_negative"),
+        CheckConstraint("videos_total >= 0", name="videos_total_non_negative"),
+        CheckConstraint("comments_labeled >= 0", name="comments_labeled_non_negative"),
+        CheckConstraint("comments_to_label >= 0", name="comments_to_label_non_negative"),
     )
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -200,6 +204,12 @@ class Analysis(Base):
     # The job part running now, or reached last: videos | comments | mood | keywords.
     phase: Mapped[str | None] = mapped_column(String(16))
     comments_found: Mapped[int | None] = mapped_column(Integer)  # comments collected so far
+    # Live progress, with phase, comments_found and updated_at (the job's `progress` object).
+    # NULL until the phase that sets them; then they keep their last value.
+    videos_done: Mapped[int | None] = mapped_column(Integer)  # comments phase: videos read so far...
+    videos_total: Mapped[int | None] = mapped_column(Integer)  # ...of the videos selected
+    comments_labeled: Mapped[int | None] = mapped_column(Integer)  # mood phase: labeled so far...
+    comments_to_label: Mapped[int | None] = mapped_column(Integer)  # ...of those that need the model
     # Videos the viewer unticked (sorted IDs); part of `key`. NULL = none excluded.
     excluded_video_ids: Mapped[list[str] | None] = mapped_column(JSON)
     error_code: Mapped[ErrorCode | None] = mapped_column(_enum_column(ErrorCode, "analysis_error_code"))

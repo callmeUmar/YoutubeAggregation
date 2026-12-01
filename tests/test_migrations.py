@@ -131,7 +131,7 @@ def _seed_with_new_columns(engine: Engine) -> None:
 
 def test_head_is_the_latest_known_revision() -> None:
     """Guards HEAD: update this when adding a migration, after checking it on a copy of a real DB."""
-    assert HEAD == "0007_analysis_phase_exclusions"
+    assert HEAD == "0008_analysis_live_progress"
 
 
 def test_0004_backfills_aliases_and_defaults_comments_capped(engine: Engine) -> None:

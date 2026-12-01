@@ -139,8 +139,8 @@ fails any of them gets `422 INVALID_REQUEST`:
 The body is an `AnalysisJob` in both cases:
 
 ```json
-{ "key": "ca6139ee…", "status": "queued", "progress": 0, "step": "Queued",
-  "phase": null, "commentsFound": null, "error": null, "result": null }
+{ "key": "ca6139ee…", "status": "queued", "step": "Queued", "progress": null,
+  "error": null, "result": null }
 ```
 
 ## 3. Poll: `GET /analyses/{key}`
@@ -149,17 +149,41 @@ Returns the same `AnalysisJob`. An unknown key gets `404 NOT_FOUND`.
 
 - Poll every 1–2 s until `status` is `done` or `error`.
 - `status` is one of `queued | running | done | error`.
-- `progress` is a number from 0 to 100.
-- `step` is human-readable text to show as-is, e.g.
+- `step` is human-readable text for logs and debugging, e.g.
   `"Fetching comments (12 of 40 videos)"`. Don't parse it.
-- `phase` is the part of the job running now, or the last one reached. It is
-  `null` while queued, then `videos` (finding videos), `comments` (reading
-  comments and replies), `mood` (labeling each comment), `keywords` (finding
-  keywords and saving). A finished job stays at `keywords`. The UI ticks its
-  checklist from this field.
-- `commentsFound` is the number of comments collected so far, or `null` until
-  known. It updates live during the `comments` phase; from `mood` on it is the
-  final number analyzed.
+- `progress` is the job's live progress, or `null` while queued:
+
+  ```jsonc
+  "progress": {
+    "phase": "mood",              // videos | comments | mood | keywords
+    "videosDone": 42,             // comments phase: videos whose comments are read…
+    "videosTotal": 42,            // …of the videos selected
+    "commentsFound": 14501,       // comments collected so far
+    "commentsLabeled": 6120,      // mood phase: comments labeled so far…
+    "commentsToLabel": 14501,     // …of those that need the model
+    "updatedAt": "2026-12-01T03:12:09Z"  // when the job last reported progress
+  }
+  ```
+
+  - `phase` is the part of the job running now, or the last one reached:
+    `videos` (finding videos), `comments` (reading comments and replies),
+    `mood` (labeling each comment), then `keywords` (finding keywords and
+    saving). A finished job stays at `keywords`.
+  - Each count is `null` until the phase that sets it starts, then keeps its
+    last value. `videosDone`/`videosTotal` and `commentsFound` are set from
+    `comments` on. `commentsFound` updates after every page of comments, so it
+    keeps moving during a long video.
+  - `commentsLabeled`/`commentsToLabel` are set from `mood` on.
+    `commentsToLabel` counts only the comments that need the model; comments
+    labeled before are skipped. It is `0` when every comment was labeled
+    before.
+  - The job writes progress at most every ~2 seconds (at once on a new phase),
+    never once per comment. If `updatedAt` stops changing, the job is busy on
+    one long step, such as downloading the model on first use; it is not
+    necessarily stuck.
+  - The total number of comments is unknown until the `comments` phase ends,
+    so that phase has no percentage. `mood` has one:
+    `commentsLabeled / commentsToLabel`.
 - A finished result saved by an older version of the app (for example,
   without `likeCount`) is reported as `status: "error"`, code `INTERNAL`,
   "This analysis was saved by an older version of the app. Run it again.". The
@@ -415,9 +439,24 @@ internal code without choosing its wire code fails the backend tests.
 - `GET /videos` (§1) and `AnalysisService.listVideos`, returning `VideoSummary[]`.
 - `AnalysisRequest.excludedVideoIds?: string[]` (§2).
 - `PeriodSummary.likeCount: number`, the sum of likes on the period's comments.
-- `AnalysisProgress` (and so `AnalysisJob`) gains `phase` and `commentsFound`
-  (§3). The mock reports both, and lists its made-up videos with
-  `thumbnailUrl: null`.
+- The mock lists its made-up videos with `thumbnailUrl: null`.
+
+**Changed for live progress (2026-12-01):**
+
+- `AnalysisJob.progress` is now the `AnalysisProgress` object above (§3),
+  instead of a 0–100 number: `phase`, `videosDone`, `videosTotal`,
+  `commentsFound`, `commentsLabeled`, `commentsToLabel` and `updatedAt`.
+  - `phase` and `commentsFound` moved into it from the job's top level, where
+    the redesign had added them.
+  - The 0–100 number is gone. It came from fixed weights per step, and nothing
+    reads it any more.
+- `onProgress` reports an `AnalysisUpdate`: `{ status, step, progress }`.
+- The mock runs a first analysis slowly, in about 20 s, through every phase
+  with live counts. Its `updatedAt` clock runs 30× faster while labeling, so
+  the time-left estimate shows during that run. Repeating the same request is
+  instant, like the backend's reuse.
+- Backend: migration `0008` adds `videos_done`, `videos_total`,
+  `comments_labeled` and `comments_to_label` to `analyses`.
 
 ## 8. Still open
 

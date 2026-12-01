@@ -38,6 +38,7 @@ class Harness:
         self.db_url = f"sqlite:///{tmp_path / 'api.db'}"
         self.api = FakeYouTubeApi()
         self.labeler = fake_labeler()
+        self.progress_interval: float | None = None  # 0 = the job writes every progress update
         self._clients: list[TestClient] = []
 
     def client(self, **settings: Any) -> TestClient:
@@ -53,6 +54,7 @@ class Harness:
             labeler=self.labeler,
             inline_jobs=True,
             keyword_min_mentions=1,
+            progress_interval=self.progress_interval,
         )
         client = TestClient(create_app(config, overrides))
         client.__enter__()
@@ -125,7 +127,7 @@ def test_full_run_produces_a_validated_result(h: Harness) -> None:
     assert started.json()["status"] == "queued" and len(started.json()["key"]) == 64
 
     job = client.get(f"/analyses/{started.json()['key']}").json()
-    assert (job["status"], job["progress"], job["step"], job["error"]) == ("done", 100, "Done", None)
+    assert (job["status"], job["step"], job["progress"]["phase"], job["error"]) == ("done", "Done", "keywords", None)
     result = job["result"]
     assert result["source"] == "youtube" and result["channel"]["handle"] == "@examplechannel"
     assert result["granularity"] == "week" and result["quotaLimited"] is False
@@ -382,27 +384,6 @@ def test_like_count_is_the_sum_of_comment_likes_per_period(h: Harness) -> None:
         listed = comments(client, job["key"], period=period, limit=100)
         assert job["result"]["periods"][period]["likeCount"] == sum(item["likeCount"] for item in listed["items"])
     assert job["result"]["periods"]["B"]["likeCount"] > 0
-
-
-def test_job_reports_phase_and_comments_found(h: Harness) -> None:
-    seen: list[tuple[str | None, int | None]] = []
-    working = h.labeler
-
-    def spying_label(comments_: Any, **kwargs: Any) -> Any:
-        with h.sessions() as s:  # what a poll would see while the mood is being read
-            row = s.scalars(select(Analysis)).one()
-            seen.append((row.phase, row.comments_found))
-        return working.label(comments_, **kwargs)
-
-    h.labeler = Labeler(version=working.version, label=spying_label)
-    client = h.client()
-    started = client.post("/analyses", json=BODY).json()
-    job = client.get(f"/analyses/{started['key']}").json()
-
-    assert (started["phase"], started["commentsFound"]) == (None, None)  # as queued
-    total = sum(job["result"]["periods"][p]["commentCount"] for p in ("A", "B"))
-    assert seen == [("mood", total)]
-    assert (job["phase"], job["commentsFound"]) == ("keywords", total)
 
 
 def test_a_result_saved_by_an_older_version_is_rerun(h: Harness) -> None:

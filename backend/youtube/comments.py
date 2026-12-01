@@ -12,6 +12,7 @@
 - Pages are committed as they arrive, so a failure keeps what was fetched.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -37,11 +38,17 @@ class VideoSyncResult(BaseModel):
 
 
 def sync_video_comments(
-    session: Session, api: YouTubeApi, video: Video, max_threads: int, now: datetime
+    session: Session,
+    api: YouTubeApi,
+    video: Video,
+    max_threads: int,
+    now: datetime,
+    on_page: Callable[[], None] | None = None,
 ) -> VideoSyncResult:
+    """Fetch a video's new comment threads. `on_page` runs after each stored page (live progress)."""
     result = VideoSyncResult(video_id=video.id)
     try:
-        _page_threads(session, api, video, max_threads, result)
+        _page_threads(session, api, video, max_threads, result, on_page)
     except (CommentsDisabled, VideoNotFound) as exc:
         result.skip_reason = exc.code
     video.skip_reason = result.skip_reason
@@ -51,7 +58,14 @@ def sync_video_comments(
     return result
 
 
-def _page_threads(session: Session, api: YouTubeApi, video: Video, max_threads: int, result: VideoSyncResult) -> None:
+def _page_threads(
+    session: Session,
+    api: YouTubeApi,
+    video: Video,
+    max_threads: int,
+    result: VideoSyncResult,
+    on_page: Callable[[], None] | None = None,
+) -> None:
     """Per page: make every API call first, then write and commit.
 
     No write transaction is ever open during an API call. That matters on
@@ -78,6 +92,8 @@ def _page_threads(session: Session, api: YouTubeApi, video: Video, max_threads: 
         for thread, replies in fetched:
             _store_thread(session, video.id, thread, replies, result)
         session.commit()
+        if on_page:
+            on_page()
         if stop == "known" or (stop is None and not page_token):
             return
         if stop == "cap" or result.new_threads >= max_threads:
