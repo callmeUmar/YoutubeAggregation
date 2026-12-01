@@ -1,0 +1,3 @@
+# Evaluation scripts in eval/ (not needed by the app or the tests).
+-r requirements-analysis.txt
+vaderSentiment>=3.3.2,<4

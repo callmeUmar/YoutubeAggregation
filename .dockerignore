@@ -8,3 +8,4 @@ venv/
 .git/
 tests/
 fixtures/
+frontend/

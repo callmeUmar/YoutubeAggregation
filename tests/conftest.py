@@ -1,7 +1,12 @@
 """Shared fixtures. Tests run on fresh SQLite DBs (in-memory or temp file), and outbound
-network access is blocked so no test can ever reach the live YouTube API."""
+network access is blocked so no test can ever reach the live YouTube API.
 
+torch and transformers are blocked too: tests use `tests.fake_analysis.FakeAdapter`,
+so the suite runs without the ML stack installed (and fast when it is)."""
+
+import importlib.abc
 import socket
+import sys
 from pathlib import Path
 from collections.abc import Iterator
 from typing import Any
@@ -12,8 +17,21 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.api.main import create_app
 from backend.config import Settings
-from backend.db.session import init_db, make_engine, make_session_factory
+from backend.db.migrate import run_migrations
+from backend.db.session import make_engine, make_session_factory
 from tests.fakes import FakeYouTubeApi
+
+BLOCKED_IMPORTS = ("torch", "transformers")
+
+
+class _BlockHeavyImports(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname: str, path: Any, target: Any = None) -> None:
+        if fullname.partition(".")[0] in BLOCKED_IMPORTS:
+            raise ImportError(f"{fullname} must not be imported by tests; use tests.fake_analysis.FakeAdapter")
+
+
+assert not any(name in sys.modules for name in BLOCKED_IMPORTS), "imported before the test guard was installed"
+sys.meta_path.insert(0, _BlockHeavyImports())
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +70,7 @@ def session_factory(tmp_path: Path) -> Iterator[sessionmaker[Session]]:
     real transaction isolation and locking, as in production.
     """
     engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
-    init_db(engine)
+    run_migrations(engine)
     yield make_session_factory(engine)
     engine.dispose()
 

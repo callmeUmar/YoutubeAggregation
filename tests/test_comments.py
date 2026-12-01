@@ -85,6 +85,20 @@ def test_thread_cap_is_reported_and_stops_paging(
     assert result.cap_hit
     assert result.new_threads == cap
     assert len(fake_api.calls_to("commentThreads")) == thread_calls
+    assert videos["vidFeb2026a"].comments_capped  # persisted: cached comments stay marked as partial
+
+
+def test_capped_flag_survives_a_later_uncapped_refresh(
+    db_session: Session, fake_api: FakeYouTubeApi, videos: dict[str, Video]
+) -> None:
+    video = videos["vidFeb2026a"]
+    sync_video_comments(db_session, fake_api, video, max_threads=1, now=NOW)
+    fake_api.threads[("vidFeb2026a", None)] = "comment_threads/vidFeb2026a_new.json"
+
+    result = sync_video_comments(db_session, fake_api, video, max_threads=2000, now=NOW + timedelta(days=2))
+
+    assert not result.cap_hit
+    assert video.comments_capped  # the threads skipped by the first pass are still missing
 
 
 def test_incremental_refresh_stops_at_first_stored_thread(

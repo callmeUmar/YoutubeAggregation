@@ -1,0 +1,40 @@
+{
+  "items": [
+    {
+      "id": "UgxAudio0001",
+      "text": "The audio keeps cutting out around the middle.",
+      "authorName": "@someone",
+      "likeCount": 12,
+      "publishedAt": "2026-06-08T14:02:11Z",
+      "sentiment": "criticism",
+      "period": "A",
+      "isReply": false,
+      "video": {
+        "id": "vidJun2026a",
+        "title": "Studio tour, part 2",
+        "publishedAt": "2026-06-07T16:00:00Z",
+        "url": "https://www.youtube.com/watch?v=vidJun2026a"
+      },
+      "url": "https://www.youtube.com/watch?v=vidJun2026a&lc=UgxAudio0001"
+    },
+    {
+      "id": "UgxAudio0001.reply1",
+      "text": "Same here, at 4:10.",
+      "authorName": null,
+      "likeCount": 0,
+      "publishedAt": "2026-06-08T15:30:00Z",
+      "sentiment": "criticism",
+      "period": "A",
+      "isReply": true,
+      "video": {
+        "id": "vidJun2026a",
+        "title": "Studio tour, part 2",
+        "publishedAt": "2026-06-07T16:00:00Z",
+        "url": "https://www.youtube.com/watch?v=vidJun2026a"
+      },
+      "url": "https://www.youtube.com/watch?v=vidJun2026a&lc=UgxAudio0001.reply1"
+    }
+  ],
+  "total": 45,
+  "nextCursor": "eyJvIjoyfQ"
+}

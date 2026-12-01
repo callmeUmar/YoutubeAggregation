@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "QUOTA_EXHAUSTED",
+    "message": "The daily YouTube API quota has been used up.",
+    "retryAt": "2026-11-12T08:00:00Z"
+  }
+}

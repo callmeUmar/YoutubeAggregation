@@ -11,6 +11,8 @@ from typing import Any
 
 class YouTubeError(Exception):
     code = "internal"
+    # Safe to show to API clients when code is "internal" (otherwise a generic message is used).
+    public_message: str | None = None
 
     def __init__(self, message: str = "", *, status: int | None = None, reason: str | None = None) -> None:
         super().__init__(message or self.__class__.__name__)
@@ -40,6 +42,12 @@ class VideoNotFound(YouTubeError):
 
 class YouTubeApiError(YouTubeError):
     """Any other API failure (5xx, unexpected 4xx, network error)."""
+
+
+class MissingApiKey(YouTubeError):
+    """YOUTUBE_API_KEY is empty, so nothing can be fetched."""
+
+    public_message = "YOUTUBE_API_KEY is not set on the server, so YouTube data can't be fetched."
 
 
 _QUOTA_REASONS = {"quotaExceeded", "dailyLimitExceeded"}

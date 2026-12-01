@@ -16,14 +16,17 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Date,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
     String,
     Text,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -79,6 +82,22 @@ class Channel(Base):
     videos: Mapped[list[Video]] = relationship(back_populates="channel", cascade="all, delete-orphan")
 
 
+class ChannelAlias(Base):
+    """A handle or legacy username that resolved to a channel.
+
+    Lets a repeated request (even one over the quota limit) resolve without an
+    API call, including handles that differ from the channel's current one.
+    """
+
+    __tablename__ = "channel_aliases"
+    __table_args__ = (CheckConstraint("kind IN ('handle', 'username')", name="kind"),)
+
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)  # "handle" | "username"
+    value: Mapped[str] = mapped_column(String(100), primary_key=True)  # lowercase, no "@"
+    channel_id: Mapped[str] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
 class Video(Base):
     __tablename__ = "videos"
     __table_args__ = (Index("ix_videos_channel_published", "channel_id", "published_at"),)
@@ -92,6 +111,9 @@ class Video(Base):
     # (e.g. "comments_disabled"). A skipped video never fails the whole request.
     skip_reason: Mapped[str | None] = mapped_column(String(64))
     comments_fetched_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # A pass stopped at MAX_THREADS_PER_VIDEO: older threads were never stored.
+    # Sticky, because incremental passes never go back for them.
+    comments_capped: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
@@ -117,6 +139,7 @@ class Comment(Base):
     video_id: Mapped[str] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"))
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"))
     text: Mapped[str] = mapped_column(Text)
+    author_name: Mapped[str | None] = mapped_column(String(255))  # YouTube authorDisplayName
     like_count: Mapped[int] = mapped_column(Integer, default=0)
     published_at: Mapped[datetime] = mapped_column(UTCDateTime())
     fetched_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
@@ -128,6 +151,26 @@ class Comment(Base):
     @property
     def is_reply(self) -> bool:
         return self.parent_id is not None
+
+
+class CommentLabel(Base):
+    """A comment's sentiment label under one model version (see backend.analysis.sentiment).
+
+    Labels are reused by every analysis that includes the comment; only comments
+    without a label for the current version are sent to the model.
+    """
+
+    __tablename__ = "comment_labels"
+    __table_args__ = (
+        CheckConstraint("label IN ('praise', 'neutral', 'criticism')", name="label"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence_range"),
+    )
+
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), primary_key=True)
+    model_version: Mapped[str] = mapped_column(String(128), primary_key=True)
+    label: Mapped[str] = mapped_column(String(16))
+    confidence: Mapped[float] = mapped_column(Float)
+    labeled_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class Analysis(Base):
@@ -157,6 +200,27 @@ class Analysis(Base):
     result_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
+
+
+class AnalysisComment(Base):
+    """A comment counted by a finished analysis, with the period and label it was counted under.
+
+    Frozen when the analysis finishes, so the evidence endpoint lists exactly
+    the comments behind the dashboard's numbers, even if newer comments are
+    fetched later or the model is upgraded.
+    """
+
+    __tablename__ = "analysis_comments"
+    __table_args__ = (
+        CheckConstraint("period IN ('A', 'B')", name="period"),
+        CheckConstraint("sentiment IN ('praise', 'neutral', 'criticism')", name="sentiment"),
+        Index("ix_analysis_comments_key_period_sentiment", "analysis_key", "period", "sentiment"),
+    )
+
+    analysis_key: Mapped[str] = mapped_column(ForeignKey("analyses.key", ondelete="CASCADE"), primary_key=True)
+    comment_id: Mapped[str] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), primary_key=True)
+    period: Mapped[str] = mapped_column(String(1))
+    sentiment: Mapped[str] = mapped_column(String(16))
 
 
 class QuotaUsage(Base):

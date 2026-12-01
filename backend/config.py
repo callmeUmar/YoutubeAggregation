@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     max_videos_per_period: int = Field(default=50, ge=1)
     max_threads_per_video: int = Field(default=2000, ge=1)
 
+    # Sentiment model batch size (CPU). The model and keyword rules are fixed in backend/analysis/.
+    sentiment_batch_size: int = Field(default=32, ge=1)
+
 
 @lru_cache
 def get_settings() -> Settings:

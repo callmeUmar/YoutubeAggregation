@@ -5,12 +5,12 @@ how comment sentiment and top keywords changed between the two ranges. No
 generative AI is used: every number is a count of labeled comments, and every
 number links to the real comments behind it.
 
-This repo holds the **backend and data layer** (FastAPI + SQLAlchemy). Analysis
-(sentiment and keywords) and the React dashboard are owned by teammates. They
-plug in through `backend/analysis_stub/` and the HTTP API.
+This repo holds the backend (FastAPI + SQLAlchemy), the comment analysis
+(`backend/analysis/`: a sentiment model and keywords) and the React dashboard
+(`frontend/`, which talks to the backend over HTTP).
 
-> Status: **Stage 2 (data collection)**. The schema, `GET /health` and YouTube
-> data collection are in place. `/analyses` and rate limiting come in later stages.
+> Status: **prototype**. Collection, analysis and the `/analyses` endpoints
+> work end to end. Rate limiting of the API itself is not implemented yet.
 
 ## Quick start (Docker)
 
@@ -24,10 +24,19 @@ curl http://localhost:8000/health
 # {"ok":true,"quotaUsedToday":0}
 ```
 
-Interactive API docs: http://localhost:8000/docs
+- Dashboard: http://localhost:5173
+- API docs: http://localhost:8000/docs
 
-The SQLite database lives in the `backend-data` Docker volume. It survives
-restarts. Delete it with `docker compose down -v`.
+The first analysis downloads the sentiment model, about 500 MB, and shows
+"Loading the sentiment model" while it does. Later starts reuse the copy in
+the `hf-cache` volume.
+
+The SQLite database lives in the `backend-data` volume. Both volumes survive
+restarts. `docker compose down -v` deletes them.
+
+The backend image installs CPU-only PyTorch, so no GPU is needed. The
+dashboard image bakes in `VITE_API_BASE_URL=http://localhost:8000`, the
+address the browser uses to reach the API.
 
 ### Getting an API key
 
@@ -43,7 +52,8 @@ Requires Python 3.11+.
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt        # app + tests (no ML stack)
+pip install -r requirements-analysis.txt   # sentiment model (torch, transformers), needed to run analyses
 cp .env.example .env
 uvicorn backend.api.main:create_app --factory --reload
 ```
@@ -59,6 +69,10 @@ outbound network access is blocked in `tests/conftest.py`. A fake client
 (`tests/fakes.py`) serves saved API responses from `fixtures/` and records every
 call, so tests can check exactly which requests were made.
 
+The sentiment model is never loaded in tests: `torch` and `transformers` imports
+are blocked in `tests/conftest.py`, and tests use a fake labeler
+(`tests/fake_labeler.py`). `pip install -r requirements-dev.txt` is enough to run them.
+
 ## Configuration
 
 All settings are environment variables, read from `.env` (see `.env.example`).
@@ -72,6 +86,8 @@ All settings are environment variables, read from `.env` (see `.env.example`).
 | `CHANNEL_REFRESH_HOURS` | `24`                                       | Re-list a channel's uploads, or re-fetch a video's comments, at most this often |
 | `MAX_VIDEOS_PER_PERIOD` | `50`                                       | Newest videos taken per period                                     |
 | `MAX_THREADS_PER_VIDEO` | `2000`                                     | Comment threads fetched per video per request                      |
+| `ANALYSIS_TTL_HOURS` | `24`                                          | A finished analysis is reused for this long; after that, the same request runs it again |
+| `SENTIMENT_BATCH_SIZE` | `32`                                        | Comments per batch through the sentiment model (CPU)               |
 
 ## Repository layout
 
@@ -80,15 +96,36 @@ backend/
   api/            FastAPI app factory, routes, Pydantic schemas (camelCase JSON)
   youtube/        YouTube Data API client, quota meter, channel/video/comment sync
   db/             SQLAlchemy models, session, quota bookkeeping
-  analysis_stub/  analyze(comments, periods) -> dict contract  (Stage 3)
+  analysis/       Sentiment labels (RoBERTa, CPU), keywords + mentions(), label storage, evaluation
   config.py       Settings loaded from env / .env
   periods.py      Period model (inclusive whole days, UTC)
-fixtures/         Saved YouTube API responses used by tests
+eval/             Hand-label sample export and model-vs-VADER evaluation scripts
+fixtures/         Saved YouTube API responses and contract example payloads used by tests
 tests/
 Dockerfile, docker-compose.yml
 ```
 
 ## API
+
+The full frontend contract (`/analyses`, evidence, error codes) is in
+[`frontend/docs/api-contract.md`](frontend/docs/api-contract.md). Its models
+and the error envelope are in `backend/api/schemas.py` and
+`backend/api/errors.py`.
+
+- `POST /analyses` resolves the channel, then returns `202` and starts a
+  background job. It returns `200` if the same analysis is running or
+  finished within `ANALYSIS_TTL_HOURS`.
+- `GET /analyses/{key}` reports `status`, `progress` and `step`, then the
+  result.
+- `GET /analyses/{key}/comments` lists the comments behind any number on the
+  dashboard.
+
+Jobs run one at a time on a background thread (`backend/jobs/`): fetch, then
+label, then keywords, then aggregate. A job still running when the server
+stops is marked failed at the next start, and the same request runs it again.
+
+Every error response is `{"error": {"code", "message", "retryAt"}}`, including
+validation errors and 500s.
 
 ### `GET /health`
 
@@ -155,13 +192,82 @@ python -m backend.youtube @somechannel 2026-01-01:2026-01-31 2026-02-01:2026-02-
 
 It prints the collection report as JSON.
 
+## Analysis
+
+Code: `backend/analysis/`. Everything is a count of labeled comments; no
+generative AI is involved.
+
+**Sentiment.** `label_comments(comments)` returns `{id, label, confidence}`
+for each comment.
+
+- **Model:** [`cardiffnlp/twitter-roberta-base-sentiment-latest`](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest)
+  at a pinned revision, on CPU, in batches of 32 (`SENTIMENT_BATCH_SIZE`).
+  It loads lazily, once per process. The first load downloads about 500 MB
+  into the Hugging Face cache, which is a volume in Docker.
+- **Label:** the argmax class: negative → criticism, neutral → neutral,
+  positive → praise. Confidence is that class's softmax probability.
+- **Cleaning:** removes URLs, video timestamps (`2:15`, `1:02:33`) and HTML
+  entities/tags, and replaces `@mentions` with `@user`. Emojis are kept. Text
+  is truncated to 512 tokens.
+- **Storage:** labels go in `comment_labels` with the model version, for
+  example `…sentiment-latest@3216a57+clean1`. A comment is only sent to the
+  model if it has no label for the current version. Changing the model, its
+  revision or the cleaning bumps the version.
+- **Known limitation:** the model is English-only. Other languages are
+  labeled anyway, with lower accuracy.
+
+Check the model without YouTube or a database:
+
+```bash
+pip install -r requirements-analysis.txt
+python -m backend.analysis "Great video!" "The audio keeps cutting out"
+```
+
+**Keywords.** `extract_keywords(comments)` returns `{term, commentIds}`.
+
+- Terms are lowercase whole-word unigrams and bigrams.
+- scikit-learn's English stop words are removed (vendored, so the API doesn't
+  need sklearn), plus a YouTube filler list (`video`, `first`, `lol`, `like`,
+  `just`, …).
+- At least 5 comments must mention a term. The top 10 per period are kept.
+  `count` is the number of comments that mention the term.
+- `mentions(text, term)` is the single rule for "this comment mentions this
+  term". It is used both to count keywords and for the evidence filter, so a
+  count on the dashboard always equals the number of comments behind it.
+
+### Evaluation
+
+1. Export 100 random stored comments for hand-labeling. This writes
+   `eval/labels.csv`, which is git-ignored because it holds real comment text:
+
+   ```bash
+   python eval/label_sample.py
+   ```
+2. Fill in the `label` column with `praise`, `neutral` or `criticism`. Leave a
+   row blank to skip it.
+3. Score the model and the VADER baseline:
+
+   ```bash
+   pip install -r requirements-eval.txt
+   python eval/evaluate.py --update-readme
+   ```
+
+   This reports accuracy, per-class precision/recall and confusion matrices,
+   and writes them below.
+
+<!-- eval:start -->
+_Not run yet: it needs hand labels from step 2._
+<!-- eval:end -->
+
 ## Data model
 
 | Table         | Key             | Notes |
 |---------------|-----------------|-------|
 | `channels`    | `id` (`UC…`)    | `handle` (lowercase, no `@`), `uploads_playlist_id`, `last_refreshed_at` and `synced_from` (for the 24-hour refresh rule) |
-| `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at` |
-| `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `like_count`, **`published_at`** |
+| `channel_aliases` | `kind`, `value` | Every handle or `/user/` name that resolved to a channel, so repeats need no API call |
+| `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at`, `comments_capped` (thread cap hit, so stored comments are partial) |
+| `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `author_name` (YouTube display name; NULL for comments stored before it existed), `like_count`, **`published_at`** |
+| `comment_labels` | `comment_id`, `model_version` | Sentiment `label` + `confidence` per comment and model version; reused across analyses |
 | `analyses`    | `key`           | Deterministic hash of channel + both periods; the periods themselves, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100, `step`, `error_code`, `error_message`, `result_json`, `updated_at` |
 | `quota_usage` | `day`           | Units spent per Pacific-time quota day |
 
@@ -175,4 +281,38 @@ Design notes:
 - Enums are stored as `VARCHAR` with a `CHECK` constraint, not native enums.
   The same schema therefore runs on SQLite (dev) and Postgres.
 - Foreign keys are enforced on SQLite too (`PRAGMA foreign_keys=ON`).
-# YoutubeAggregation
+
+## Database migrations
+
+The schema is managed by [Alembic](https://alembic.sqlalchemy.org/), with
+hand-written migrations in `backend/db/migrations/versions/`. The app and
+`python -m backend.youtube` run `upgrade head` on startup, so a new or already
+versioned database needs no manual step.
+
+```bash
+alembic current        # the database's revision
+alembic upgrade head   # apply pending migrations
+```
+
+The CLI uses `DATABASE_URL` (environment first, then `.env`), the same as the
+app. To target another file, set it for the command:
+`DATABASE_URL=sqlite:///path/to/copy.db alembic current`.
+
+**Databases created before migrations existed** (by Stage 1 or Stage 2 code)
+have tables but no `alembic_version` table. The app refuses to start on them
+rather than guess their schema. Upgrade one once by hand:
+
+```bash
+cp data/app.db data/app.db.bak     # with the app stopped; check app.db-wal is empty
+alembic stamp 0001_baseline        # record "this is the baseline schema"; changes no tables
+alembic upgrade head               # adds channels.synced_from (if missing) and comments.author_name
+```
+
+Both added columns are nullable. Existing rows are kept, and comments get an
+author the next time their video's comments are re-fetched.
+
+Writing a migration: never use `batch_alter_table` on a table that others
+reference with `ON DELETE CASCADE` while foreign keys are on (see the note in
+`backend/db/migrations/env.py`). Wrap constraint names that are already final
+in `op.f()`. `tests/test_migrations.py` checks that migrations and models
+produce the same schema.

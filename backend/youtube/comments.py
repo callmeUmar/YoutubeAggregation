@@ -45,6 +45,7 @@ def sync_video_comments(
     except (CommentsDisabled, VideoNotFound) as exc:
         result.skip_reason = exc.code
     video.skip_reason = result.skip_reason
+    video.comments_capped = bool(video.comments_capped) or result.cap_hit
     video.comments_fetched_at = now
     session.commit()
     return result
@@ -148,6 +149,7 @@ def _upsert_comment(session: Session, video_id: str, item: dict[str, Any], paren
     comment = session.get(Comment, item["id"]) or Comment(id=item["id"], video_id=video_id)
     comment.parent_id = parent_id
     comment.text = snippet.get("textOriginal") or snippet.get("textDisplay", "")
+    comment.author_name = (snippet.get("authorDisplayName") or "")[:255] or None
     comment.like_count = int(snippet.get("likeCount", 0))
     comment.published_at = parse_yt_datetime(snippet["publishedAt"])
     session.add(comment)
