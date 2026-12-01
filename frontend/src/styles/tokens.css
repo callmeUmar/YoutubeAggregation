@@ -18,7 +18,17 @@
   --redink: light-dark(#d60018, #ff5a66);
   --good: light-dark(#1f9d55, #3ccf7f);
   --meh: light-dark(#a3a3a3, #6f6f6f);
-  --bad: light-dark(#e62b2b, #ff5f5f);
+  --bad: light-dark(#e52626, #ff5f5f); /* light darkened from the concept's #e62b2b so white "Not a fan" pill text reaches 4.5:1 (4.53) */
+
+  /* Contrast decisions (WCAG AA), 2026-11-30. Text drawn on a colour fill: */
+  --on-good: #0f0f0f; /* near-black passes on --good in both themes (5.49 / 9.51); white doesn't (3.49 / 2.01) */
+  --on-meh: light-dark(#0f0f0f, #ffffff); /* whichever passes on --meh: 7.60 light, 5.02 dark */
+  --on-bad: light-dark(#ffffff, #0f0f0f); /* whichever passes on --bad: 4.53 light, 6.44 dark */
+  --on-red: #ffffff; /* the "Start analyzing" CTA only: 19px bold = large text, needs 3:1, gets 3.84 on brand --red */
+  --on-redink: light-dark(#ffffff, #0f0f0f); /* smaller red buttons fill with --redink: white 5.42 light; dark #ff5a66 needs near-black (6.30) */
+  /* Figure-tile change text on --chip: light darkened to reach 4.5:1 (4.51 / 4.53); dark values as designed. */
+  --good-text: light-dark(#197f45, #3ccf7f);
+  --bad-text: light-dark(#da1a1a, #ff5f5f);
 
   --font: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
@@ -66,8 +76,6 @@
   --praise-soft: var(--chip);
   --neutral-soft: var(--chip);
   --criticism-soft: var(--chip);
-  --good-text: var(--good);
-  --bad-text: var(--bad);
   --warning-text: var(--mute);
   --warning-soft: var(--chip);
   --warning-border: var(--line);

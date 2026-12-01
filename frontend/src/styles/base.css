@@ -14,7 +14,6 @@ body {
   color: var(--ink);
   font: 16px/1.55 var(--font);
   overflow-x: clip;
-  -webkit-font-smoothing: antialiased;
 }
 
 h1,

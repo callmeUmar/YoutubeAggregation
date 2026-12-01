@@ -1,0 +1,114 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMockAnalysisService } from './mock/mockAnalysisService';
+import { Root } from './Root';
+
+function mockReducedMotion(reduce: boolean) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: reduce && query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+}
+
+function setup() {
+  const user = userEvent.setup();
+  const view = render(<Root service={createMockAnalysisService({ latencyMs: 0 })} today="2026-11-11" />);
+  return { user, ...view };
+}
+
+const landingHeading = () => screen.queryByRole('heading', { level: 1, name: 'Aggregator' });
+const channelInput = () => screen.queryByLabelText('YouTube channel');
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  mockReducedMotion(false);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('hash routing', () => {
+  it('shows the landing when there is no hash', () => {
+    setup();
+    expect(landingHeading()).toBeInTheDocument();
+    expect(screen.getByText('Comment insights for YouTube channels')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "Read a whole channel's comments in a minute" })).toBeInTheDocument();
+    for (const title of ['Pick a channel', 'Choose two periods', 'See what changed']) {
+      expect(screen.getByRole('heading', { level: 3, name: title })).toBeInTheDocument();
+    }
+    expect(screen.getByText('Only public comments are used')).toBeInTheDocument();
+    expect(channelInput()).not.toBeInTheDocument();
+  });
+
+  it('"Start analyzing" fades the landing out, then opens #app with the channel field focused', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Start analyzing' }));
+
+    expect(document.querySelector('.landing')).toHaveClass('leaving');
+    expect(window.location.hash).toBe('');
+    await waitFor(() => expect(window.location.hash).toBe('#app'));
+    expect(landingHeading()).not.toBeInTheDocument();
+    expect(channelInput()).toHaveFocus();
+  });
+
+  it('a reload on #app skips the landing and its intro', () => {
+    window.history.replaceState(null, '', '/#app');
+    setup();
+    expect(landingHeading()).not.toBeInTheDocument();
+    expect(channelInput()).toBeInTheDocument();
+    expect(document.querySelector('.app-screen')).toHaveClass('in');
+  });
+
+  it('Back returns to the landing, without replaying the intro', async () => {
+    const { user, container } = setup();
+    expect(container.querySelectorAll('.drop')).toHaveLength(7);
+    await user.click(screen.getByRole('button', { name: 'Start analyzing' }));
+    await waitFor(() => expect(channelInput()).toBeInTheDocument());
+
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+    });
+
+    expect(landingHeading()).toBeInTheDocument();
+    expect(container.querySelector('.hero')).toHaveClass('hero--still');
+    expect(container.querySelectorAll('.drop')).toHaveLength(0);
+  });
+
+  it('the scroll cue scrolls to the how-it-works section', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Scroll down' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth' });
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById('how'));
+  });
+});
+
+describe('reduced motion', () => {
+  it('shows the landing at once: no melt, no drips, no flash', () => {
+    mockReducedMotion(true);
+    const { container } = setup();
+    const hero = container.querySelector('.hero');
+    expect(hero).toHaveClass('hero--still');
+    expect(container.querySelectorAll('.drop')).toHaveLength(0);
+    expect(landingHeading()).toBeInTheDocument();
+  });
+
+  it('opens the app immediately and jumps instead of smooth-scrolling', async () => {
+    mockReducedMotion(true);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const { user } = setup();
+
+    await user.click(screen.getByRole('button', { name: 'Scroll down' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto' });
+
+    await user.click(screen.getByRole('button', { name: 'Start analyzing' }));
+    await waitFor(() => expect(channelInput()).toBeInTheDocument(), { timeout: 100 });
+  });
+});

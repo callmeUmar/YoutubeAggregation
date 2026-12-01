@@ -1,0 +1,12 @@
+/* The app fades up after the landing leaves (concept: #app / #app.in). */
+.app-screen {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.5s,
+    transform 0.5s;
+}
+.app-screen.in {
+  opacity: 1;
+  transform: none;
+}

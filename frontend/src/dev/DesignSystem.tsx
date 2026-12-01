@@ -57,8 +57,11 @@ export function DesignSystem() {
 
         <h2 className="ds__h">Buttons and chips</h2>
         <div className="ds__row">
-          <button type="button" className="btn">
+          <button type="button" className="btn btn--cta">
             Start analyzing
+          </button>
+          <button type="button" className="btn">
+            Next
           </button>
           <button type="button" className="btn" disabled>
             Disabled

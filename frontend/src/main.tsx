@@ -9,7 +9,7 @@ import './styles/base.css';
 import { type ReactNode, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createAnalysisService } from './api';
-import { App } from './App';
+import { Root } from './Root';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
@@ -20,5 +20,5 @@ if (import.meta.env.DEV && window.location.hash === '#design-system') {
   // Dev-only page with every shared piece; the production build drops this branch.
   void import('./dev/DesignSystem').then(({ DesignSystem }) => render(<DesignSystem />));
 } else {
-  render(<App service={createAnalysisService()} />);
+  render(<Root service={createAnalysisService()} />);
 }

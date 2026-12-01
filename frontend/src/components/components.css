@@ -7,10 +7,11 @@
  * as designed.
  */
 
-/* Pill button: the red primary action. */
+/* Pill button. Filled with --redink so its 16px label passes contrast; the large
+   "Start analyzing" CTA (.btn--cta) keeps brand --red with a 19px label. */
 .btn {
-  background: var(--red);
-  color: #fff;
+  background: var(--redink);
+  color: var(--on-redink);
   border: 0;
   border-radius: 999px;
   padding: 13px 26px;
@@ -19,6 +20,11 @@
   transition:
     transform 0.15s,
     filter 0.15s;
+}
+.btn--cta {
+  background: var(--red);
+  color: var(--on-red);
+  font-size: 19px;
 }
 .btn:hover {
   filter: brightness(0.92);
@@ -145,10 +151,10 @@ button.chip:hover {
   color: var(--mute);
 }
 .up {
-  color: var(--good);
+  color: var(--good-text);
 }
 .down {
-  color: var(--bad);
+  color: var(--bad-text);
 }
 
 /* Mood pill: a comment's label. */
@@ -156,7 +162,7 @@ button.chip:hover {
   display: inline-block;
   border-radius: 999px;
   padding: 1px 9px;
-  color: #fff;
+  color: #fff; /* overridden per mood with --on-good / --on-meh / --on-bad (src/lib/mood.ts) */
   font-weight: 700;
   font-size: 12px;
 }

@@ -1,11 +1,11 @@
 import type { PeriodId, Sentiment } from '../api/types';
-import { moodColor, moodLabel } from '../lib/mood';
+import { moodColor, moodLabel, moodOnColor } from '../lib/mood';
 import './components.css';
 
 /** A comment's mood: colour plus its label, so meaning never relies on colour alone. */
 export function MoodPill({ sentiment }: { sentiment: Sentiment }) {
   return (
-    <span className="pill" style={{ background: moodColor(sentiment) }}>
+    <span className="pill" style={{ background: moodColor(sentiment), color: moodOnColor(sentiment) }}>
       {moodLabel(sentiment)}
     </span>
   );
