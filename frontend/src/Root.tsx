@@ -29,6 +29,7 @@ export function Root({ service, today }: RootProps) {
     return (
       <Landing
         intro={!introDone && !reducedMotion}
+        demo={service.source === 'demo'}
         onStart={() => {
           setIntroDone(true);
           setAnimateApp(true);

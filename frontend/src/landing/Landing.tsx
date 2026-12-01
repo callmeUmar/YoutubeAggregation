@@ -14,6 +14,9 @@ const DROPS: ReadonlyArray<{ x: string; y: string; s: string; d: string }> = [
   { x: '4vw', y: '-36svh', s: '26px', d: '1.45s' },
 ];
 
+/** Where the demo's fine print sends people who want to analyze a real channel. */
+const QUICK_START_URL = 'https://github.com/callmeUmar/YoutubeAggregation#quick-start-docker';
+
 /** How long the landing fades and scales down before the app appears. */
 export const LEAVE_MS = 450;
 
@@ -22,9 +25,11 @@ interface LandingProps {
   intro: boolean;
   /** Called once the leave transition has finished. */
   onStart: () => void;
+  /** The app runs on sample data (no backend, e.g. the GitHub Pages demo): say so in the fine print. */
+  demo?: boolean;
 }
 
-export function Landing({ intro, onStart }: LandingProps) {
+export function Landing({ intro, onStart, demo = false }: LandingProps) {
   const [leaving, setLeaving] = useState(false);
   // The cue is invisible until its fade starts (4.7s): keep it out of the tab order until then.
   const [cueShown, setCueShown] = useState(false);
@@ -137,6 +142,12 @@ export function Landing({ intro, onStart }: LandingProps) {
             instant. Only public comments are read; if a channel has comments turned off, you get a clear message
             instead of empty charts.
           </p>
+          {demo && (
+            <p className="fine">
+              This demo uses sample data. <a href={QUICK_START_URL}>Run it locally with Docker</a> to analyze a real
+              channel.
+            </p>
+          )}
           <div className="go">
             <button type="button" className="btn btn--cta" onClick={start}>
               Start analyzing

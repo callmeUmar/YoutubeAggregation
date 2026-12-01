@@ -132,3 +132,23 @@ describe('scroll cue focus', () => {
     expect(screen.getByRole('button', { name: 'Scroll down' })).not.toHaveAttribute('tabindex');
   });
 });
+
+describe('demo fine print', () => {
+  it('on sample data, says so and links to the Docker quick start', () => {
+    mockReducedMotion(true);
+    setup();
+    const link = screen.getByRole('link', { name: 'Run it locally with Docker' });
+    expect(link.closest('p')).toHaveTextContent(
+      'This demo uses sample data. Run it locally with Docker to analyze a real channel.',
+    );
+    expect(link).toHaveAttribute('href', 'https://github.com/callmeUmar/YoutubeAggregation#quick-start-docker');
+  });
+
+  it('is absent when the app talks to the real backend', () => {
+    mockReducedMotion(true);
+    const backend = { ...createMockAnalysisService({ latencyMs: 0 }), source: 'youtube' as const };
+    render(<Root service={backend} today="2026-11-11" />);
+    expect(screen.getByRole('region', { name: 'Intro' })).toBeInTheDocument();
+    expect(screen.queryByText(/This demo uses sample data/)).not.toBeInTheDocument();
+  });
+});
