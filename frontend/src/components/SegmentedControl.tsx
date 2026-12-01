@@ -16,8 +16,8 @@ interface SegmentedControlProps<T extends string> {
 }
 
 /**
- * Single-choice toggle built from native radio inputs, so arrow-key navigation
- * and screen-reader semantics come for free.
+ * Single choice shown as chips, built from native radio inputs so arrow-key
+ * navigation and screen-reader semantics come for free.
  */
 export function SegmentedControl<T extends string>({
   label,
@@ -28,11 +28,11 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const name = useId();
   return (
-    <fieldset className="segmented">
-      <legend className={hideLabel ? 'visually-hidden' : 'segmented__legend'}>{label}</legend>
-      <div className="segmented__track">
+    <fieldset className="choice">
+      <legend className={hideLabel ? 'visually-hidden' : undefined}>{label}</legend>
+      <div className="choice__options">
         {options.map((option) => (
-          <label key={option.value} className="segmented__option">
+          <label key={option.value} className="choice__option">
             <input
               type="radio"
               name={name}
@@ -40,7 +40,7 @@ export function SegmentedControl<T extends string>({
               checked={option.value === value}
               onChange={() => onChange(option.value)}
             />
-            <span>{option.label}</span>
+            <span className="chip">{option.label}</span>
           </label>
         ))}
       </div>

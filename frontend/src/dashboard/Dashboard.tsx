@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { AnalysisService } from '../api/service';
 import type { AnalysisResult } from '../api/types';
 import { Icon } from '../components/Icon';
-import { DemoTag } from '../components/SentimentBadge';
+import { DemoChip } from '../components/MoodPill';
 import { SentimentComparisonChart } from './charts/SentimentComparisonChart';
 import { TrendChart } from './charts/TrendChart';
 import { EvidencePanel } from './EvidencePanel';
@@ -45,7 +45,7 @@ export function Dashboard({ result, service }: Props) {
         <div>
           <h2 className="dashboard__channel">
             {result.channel.title}
-            {isDemo && <DemoTag />}
+            {isDemo && <DemoChip />}
           </h2>
           <p className="dashboard__meta">
             {result.channel.handle ?? result.channel.id} · Periods matched by video publish date · Generated{' '}

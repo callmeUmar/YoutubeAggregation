@@ -1,8 +1,9 @@
 import { type AnalysisResult, PERIOD_IDS, type KeywordStat, type PeriodId } from '../api/types';
-import { Card } from '../components/Card';
-import { SentimentBar } from '../components/SentimentBar';
+import { MoodBar } from '../components/MoodBar';
+import { Panel } from '../components/Panel';
 import { formatRange } from '../lib/dates';
 import { formatCount, formatPercent, sentimentShare } from '../lib/format';
+import { MOODS, moodLabel } from '../lib/mood';
 import { type EvidenceSelection, isSelected } from './selection';
 import './KeywordPanel.css';
 
@@ -16,9 +17,8 @@ function keywordLabel(keyword: KeywordStat, period: PeriodId): string {
   const s = keyword.sentiment;
   return (
     `${keyword.term}: ${formatCount(keyword.count)} comments in Period ${period}. ` +
-    `${formatPercent(sentimentShare(s, 'praise'), 0)} praise, ` +
-    `${formatPercent(sentimentShare(s, 'neutral'), 0)} neutral, ` +
-    `${formatPercent(sentimentShare(s, 'criticism'), 0)} criticism.`
+    MOODS.map((m) => `${formatPercent(sentimentShare(s, m), 0)} ${moodLabel(m)}`).join(', ') +
+    '.'
   );
 }
 
@@ -27,19 +27,19 @@ export function KeywordPanel({ result, selection, onSelect }: Props) {
   const maxCount = Math.max(1, ...PERIOD_IDS.flatMap((p) => result.keywords[p].map((k) => k.count)));
 
   return (
-    <Card
+    <Panel
       title="Top keywords"
       description="How many comments mention each term. Bar color shows the sentiment mix. Select a keyword to read the comments."
       actions={
         <ul className="legend" aria-label="Sentiment legend">
           <li>
-            <span className="swatch swatch--praise" aria-hidden="true" /> Praise
+            <span className="swatch swatch--praise" aria-hidden="true" /> {moodLabel('praise')}
           </li>
           <li>
-            <span className="swatch swatch--neutral" aria-hidden="true" /> Neutral
+            <span className="swatch swatch--neutral" aria-hidden="true" /> {moodLabel('neutral')}
           </li>
           <li>
-            <span className="swatch swatch--criticism" aria-hidden="true" /> Criticism
+            <span className="swatch swatch--criticism" aria-hidden="true" /> {moodLabel('criticism')}
           </li>
         </ul>
       }
@@ -78,7 +78,7 @@ export function KeywordPanel({ result, selection, onSelect }: Props) {
                           </span>
                           <span className="keyword__count tabular">{formatCount(keyword.count)}</span>
                           <span className="keyword__bar">
-                            <SentimentBar counts={keyword.sentiment} scale={keyword.count / maxCount} />
+                            <MoodBar counts={keyword.sentiment} scale={keyword.count / maxCount} />
                           </span>
                         </button>
                       </li>
@@ -90,6 +90,6 @@ export function KeywordPanel({ result, selection, onSelect }: Props) {
           );
         })}
       </div>
-    </Card>
+    </Panel>
   );
 }

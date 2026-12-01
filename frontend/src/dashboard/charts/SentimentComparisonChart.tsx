@@ -1,7 +1,8 @@
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Tooltip, type TooltipContentProps, XAxis, YAxis } from 'recharts';
 import { type AnalysisResult, PERIOD_IDS, type PeriodId, SENTIMENTS, type Sentiment } from '../../api/types';
-import { Card } from '../../components/Card';
-import { SENTIMENT_LABEL, formatCount, formatPercent, sentimentShare } from '../../lib/format';
+import { Panel } from '../../components/Panel';
+import { formatCount, formatPercent, sentimentShare } from '../../lib/format';
+import { moodLabel } from '../../lib/mood';
 import { type EvidenceSelection, isSelected } from '../selection';
 import { DataTableDisclosure, PeriodLegend, TooltipFrame } from './ChartParts';
 import { PERIOD_COLOR, usePrefersReducedMotion } from './chartUtils';
@@ -25,7 +26,7 @@ export function SentimentComparisonChart({ result, selection, onSelect }: Props)
   const reducedMotion = usePrefersReducedMotion();
   const rows: Row[] = SENTIMENTS.map((sentiment) => ({
     sentiment,
-    label: SENTIMENT_LABEL[sentiment],
+    label: moodLabel(sentiment),
     A: sentimentShare(result.periods.A.sentiment, sentiment) ?? 0,
     B: sentimentShare(result.periods.B.sentiment, sentiment) ?? 0,
     countA: result.periods.A.sentiment[sentiment],
@@ -40,7 +41,7 @@ export function SentimentComparisonChart({ result, selection, onSelect }: Props)
   const hasSentimentSelection = selection?.kind === 'sentiment';
 
   return (
-    <Card
+    <Panel
       title="Sentiment comparison"
       description="Share of analyzed comments in each category. Click a bar to read those comments."
       actions={<PeriodLegend periods={result.periods} />}
@@ -135,7 +136,7 @@ export function SentimentComparisonChart({ result, selection, onSelect }: Props)
                         type="button"
                         className="table-button"
                         aria-pressed={pressed}
-                        aria-label={`Show ${formatCount(count)} ${row.label.toLowerCase()} comments from Period ${period}`}
+                        aria-label={`Show ${formatCount(count)} “${row.label}” comments from Period ${period}`}
                         onClick={() => select(period, row.sentiment)}
                       >
                         <span className="tabular">{formatPercent(row[period])}</span>
@@ -149,7 +150,7 @@ export function SentimentComparisonChart({ result, selection, onSelect }: Props)
           </tbody>
         </table>
       </DataTableDisclosure>
-    </Card>
+    </Panel>
   );
 }
 

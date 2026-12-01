@@ -1,13 +1,13 @@
 import { type AnalysisResult, PERIOD_IDS, type PeriodId, type Sentiment } from '../api/types';
 import { Icon } from '../components/Icon';
 import {
-  SENTIMENT_LABEL,
   formatCount,
   formatPercent,
   formatPointDelta,
   formatRelativeDelta,
   sentimentShare,
 } from '../lib/format';
+import { moodLabel } from '../lib/mood';
 import './SummaryCards.css';
 
 type Polarity = 'upIsGood' | 'upIsBad' | 'neutral';
@@ -108,7 +108,7 @@ export function SummaryCards({ result }: { result: AnalysisResult }) {
           return (
             <Tile
               key={sentiment}
-              label={SENTIMENT_LABEL[sentiment]}
+              label={moodLabel(sentiment)}
               swatch={sentiment}
               values={{ A: formatPercent(a), B: formatPercent(b) }}
               delta={shareDelta(a, b, SENTIMENT_POLARITY[sentiment])}

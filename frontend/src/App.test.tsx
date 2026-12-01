@@ -114,7 +114,7 @@ describe('demo analysis rendering', () => {
     const comments = within(summary).getByRole('heading', { name: 'Comments analyzed' }).closest('li')!;
     expect(comments).toHaveTextContent(formatCount(expected.periods.B.commentCount));
 
-    const praise = within(summary).getByRole('heading', { name: 'Praise' }).closest('li')!;
+    const praise = within(summary).getByRole('heading', { name: 'Loved it' }).closest('li')!;
     expect(praise).toHaveTextContent(formatPercent(sentimentShare(expected.periods.A.sentiment, 'praise')));
     expect(praise).toHaveTextContent(formatPercent(sentimentShare(expected.periods.B.sentiment, 'praise')));
 
@@ -242,11 +242,11 @@ describe('comment evidence', () => {
     const panel = evidencePanel();
     await within(panel).findByRole('list', { name: 'Comments' });
 
-    await user.click(within(panel).getByRole('radio', { name: 'Criticism' }));
+    await user.click(within(panel).getByRole('radio', { name: 'Not a fan' }));
     await within(panel).findByText(
       `Showing ${Math.min(20, keyword.sentiment.criticism)} of ${formatCount(keyword.sentiment.criticism)} comments, most liked first`,
     );
-    const badges = within(within(panel).getByRole('list', { name: 'Comments' })).getAllByText('Criticism');
+    const badges = within(within(panel).getByRole('list', { name: 'Comments' })).getAllByText('Not a fan');
     expect(badges.length).toBe(Math.min(20, keyword.sentiment.criticism));
 
     await user.click(within(panel).getByRole('radio', { name: 'All' }));
@@ -264,14 +264,14 @@ describe('comment evidence', () => {
     const chart = await screen.findByRole('region', { name: 'Sentiment comparison' });
     await user.click(within(chart).getByText('View as table'));
     await user.click(
-      within(chart).getByRole('button', { name: `Show ${formatCount(praiseA)} praise comments from Period A` }),
+      within(chart).getByRole('button', { name: `Show ${formatCount(praiseA)} “Loved it” comments from Period A` }),
     );
 
     const panel = evidencePanel();
-    expect(within(panel).getByText('Praise comments in Period A')).toBeInTheDocument();
+    expect(within(panel).getByText('“Loved it” comments in Period A')).toBeInTheDocument();
     await within(panel).findByText(`Showing 20 of ${formatCount(praiseA)} comments, most liked first`);
     // The sentiment is fixed by the selection, so no sentiment filter is offered.
-    expect(within(panel).queryByRole('radio', { name: 'Criticism' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('radio', { name: 'Not a fan' })).not.toBeInTheDocument();
 
     await user.click(within(panel).getByRole('button', { name: 'Clear' }));
     expect(within(panel).getByText(/Select a keyword, a bar, or a trend point/)).toBeInTheDocument();

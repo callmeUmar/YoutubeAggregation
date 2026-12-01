@@ -173,7 +173,7 @@ export function ErrorState({ error, onRetry, onEditChannel, onEditDates }: Error
         {error.message}
       </p>
       {copy.action && (
-        <button type="button" className="btn btn--primary" onClick={handler[copy.action]}>
+        <button type="button" className="btn" onClick={handler[copy.action]}>
           {copy.actionLabel}
         </button>
       )}

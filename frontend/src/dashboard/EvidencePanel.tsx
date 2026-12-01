@@ -3,10 +3,11 @@ import type { AnalysisService } from '../api/service';
 import type { CommentEvidence, Sentiment } from '../api/types';
 import { Icon } from '../components/Icon';
 import { type SegmentOption, SegmentedControl } from '../components/SegmentedControl';
-import { DemoTag, PeriodTag, SentimentBadge } from '../components/SentimentBadge';
+import { DemoChip, MoodPill, PeriodTag } from '../components/MoodPill';
 import { useComments } from '../hooks/useComments';
 import { formatDate } from '../lib/dates';
 import { formatCount } from '../lib/format';
+import { moodLabel } from '../lib/mood';
 import { type EvidenceSelection, describeSelection, selectionId, selectionToFilter } from './selection';
 import './EvidencePanel.css';
 
@@ -14,9 +15,9 @@ type SentimentFilter = Sentiment | 'all';
 
 const SENTIMENT_FILTERS: readonly SegmentOption<SentimentFilter>[] = [
   { value: 'all', label: 'All' },
-  { value: 'praise', label: 'Praise' },
-  { value: 'neutral', label: 'Neutral' },
-  { value: 'criticism', label: 'Criticism' },
+  { value: 'praise', label: moodLabel('praise') },
+  { value: 'neutral', label: moodLabel('neutral') },
+  { value: 'criticism', label: moodLabel('criticism') },
 ];
 
 interface Props {
@@ -34,10 +35,10 @@ export function EvidencePanel({ service, analysisKey, isDemo, selection, onClear
       <header className="evidence__header">
         <h2 id="evidence-title" className="evidence__title">
           Evidence
-          {isDemo && <DemoTag />}
+          {isDemo && <DemoChip />}
         </h2>
         {selection && (
-          <button type="button" className="btn btn--ghost btn--small" onClick={onClear}>
+          <button type="button" className="ghost" onClick={onClear}>
             <Icon name="close" size={14} />
             Clear
           </button>
@@ -108,7 +109,7 @@ function EvidenceResults({
         {comments.status === 'error' && (
           <div className="evidence__error" role="alert">
             <p>Couldn’t load comments. {comments.error?.message}</p>
-            <button type="button" className="btn btn--small" onClick={comments.retry}>
+            <button type="button" className="ghost" onClick={comments.retry}>
               Try again
             </button>
           </div>
@@ -141,7 +142,7 @@ function EvidenceResults({
       {comments.nextCursor && (
         <button
           type="button"
-          className="btn evidence__more"
+          className="ghost evidence__more"
           onClick={comments.loadMore}
           disabled={comments.loadingMore}
           aria-busy={comments.loadingMore || undefined}
@@ -175,7 +176,7 @@ function CommentCard({ comment, term, isDemo }: { comment: CommentEvidence; term
         <Highlight text={comment.text} term={term} />
       </p>
       <div className="comment__footer">
-        <SentimentBadge sentiment={comment.sentiment} />
+        <MoodPill sentiment={comment.sentiment} />
         <PeriodTag period={comment.period} />
         {isDemo ? (
           // Demo video IDs are made up: never link them to youtube.com, where they could pass for real videos.

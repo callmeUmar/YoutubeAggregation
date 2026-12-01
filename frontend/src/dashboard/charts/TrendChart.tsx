@@ -10,17 +10,18 @@ import {
   YAxis,
 } from 'recharts';
 import { type AnalysisResult, PERIOD_IDS, type PeriodId, type TrendBucket } from '../../api/types';
-import { Card } from '../../components/Card';
+import { Panel } from '../../components/Panel';
 import { type SegmentOption, SegmentedControl } from '../../components/SegmentedControl';
 import { formatRange } from '../../lib/dates';
 import { formatCompact, formatCount, formatPercent } from '../../lib/format';
+import { moodLabel } from '../../lib/mood';
 import { type EvidenceSelection, bucketLabel, isSelected } from '../selection';
 import { DataTableDisclosure, PeriodLegend, TooltipFrame } from './ChartParts';
 import { PERIOD_COLOR, type TrendMetric, type TrendRow, buildTrendRows, usePrefersReducedMotion } from './chartUtils';
 
 const METRICS: readonly SegmentOption<TrendMetric>[] = [
-  { value: 'praise', label: 'Praise %' },
-  { value: 'criticism', label: 'Criticism %' },
+  { value: 'praise', label: `${moodLabel('praise')} %` },
+  { value: 'criticism', label: `${moodLabel('criticism')} %` },
   { value: 'volume', label: 'Comments' },
 ];
 
@@ -69,7 +70,7 @@ export function TrendChart({ result, selection, onSelect }: Props) {
     };
 
   return (
-    <Card
+    <Panel
       title="Trend within each period"
       description={`Each point groups videos by the ${unit} they were published, counted from the start of its period. Click a point to read its comments.`}
       actions={<SegmentedControl label="Trend metric" options={METRICS} value={metric} onChange={setMetric} />}
@@ -167,7 +168,7 @@ export function TrendChart({ result, selection, onSelect }: Props) {
           </tbody>
         </table>
       </DataTableDisclosure>
-    </Card>
+    </Panel>
   );
 }
 

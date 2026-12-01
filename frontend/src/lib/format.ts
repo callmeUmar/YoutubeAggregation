@@ -40,8 +40,3 @@ export function formatRelativeDelta(from: number, to: number): string | null {
   return `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`;
 }
 
-export const SENTIMENT_LABEL: Record<Sentiment, string> = {
-  praise: 'Praise',
-  neutral: 'Neutral',
-  criticism: 'Criticism',
-};

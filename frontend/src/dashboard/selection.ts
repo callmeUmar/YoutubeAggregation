@@ -1,6 +1,6 @@
 import type { CommentFilter, PeriodId, Sentiment, TrendBucket, TrendGranularity } from '../api/types';
 import { formatRange } from '../lib/dates';
-import { SENTIMENT_LABEL } from '../lib/format';
+import { moodLabel } from '../lib/mood';
 
 /** What the user clicked to ask "which comments are behind this number?". */
 export type EvidenceSelection =
@@ -51,7 +51,7 @@ export function describeSelection(selection: EvidenceSelection): string {
     case 'keyword':
       return `Comments mentioning “${selection.term}” in Period ${selection.period}`;
     case 'sentiment':
-      return `${SENTIMENT_LABEL[selection.sentiment]} comments in Period ${selection.period}`;
+      return `“${moodLabel(selection.sentiment)}” comments in Period ${selection.period}`;
     case 'bucket':
       return `Comments on videos published ${formatRange(selection.bucket)} (Period ${selection.period}, ${bucketLabel(
         selection.granularity,

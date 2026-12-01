@@ -123,7 +123,7 @@ export function AnalysisForm({ values, onChange, onSubmit, isRunning, today, dem
         />
 
         <div className="analysis-form__submit">
-          <button type="submit" className="btn btn--primary analysis-form__button" aria-busy={isRunning || undefined}>
+          <button type="submit" className="btn analysis-form__button" aria-busy={isRunning || undefined}>
             {isRunning ? 'Analyzing…' : 'Analyze'}
           </button>
         </div>
