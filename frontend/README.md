@@ -62,6 +62,18 @@ npm run preview      # serves dist/ at http://localhost:4173
 The results dashboard (and Recharts) is lazy-loaded, so the first load is about 82 kB
 gzipped.
 
+### The GitHub Pages demo
+
+```bash
+npm run build:pages  # the same build under /YoutubeAggregation/, for https://callmeumar.github.io/YoutubeAggregation/
+```
+
+- `.github/workflows/pages.yml` builds and deploys the demo on every push to `main`. It can also be started by hand.
+- The demo always runs on the mock (demo data). `vite.config.ts` fails the build if `VITE_API_BASE_URL` is set,
+  whether in the environment or in a `.env*` file, and the workflow uses no secrets.
+- The landing's fine print then says the demo uses sample data and links to the Docker quick start.
+- Only this build uses the sub-path. Dev, tests and the Docker image stay at `/`.
+
 ## Test and check
 
 ```bash

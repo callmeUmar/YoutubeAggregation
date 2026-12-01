@@ -1,5 +1,8 @@
 # Aggregator: comment insights for YouTube channels
 
+**[Live demo](https://callmeumar.github.io/YoutubeAggregation/)**: it runs on sample data generated in your
+browser, and analyzing a real channel needs the backend (see [Quick start](#quick-start-docker)).
+
 Enter a YouTube channel and two date periods. Aggregator reads the comments on
 the videos released in each period through the official YouTube Data API. It
 labels each comment's mood with a sentiment model and shows what changed:
@@ -49,17 +52,20 @@ You need Docker with Compose v2, and a YouTube Data API v3 key (see [Getting an 
 ```bash
 git clone https://github.com/callmeUmar/YoutubeAggregation.git && cd YoutubeAggregation
 cp .env.example .env          # then put your key in YOUTUBE_API_KEY=
-docker compose up --build
+docker compose up --build -d  # returns once the backend is healthy and the dashboard has started
 curl http://localhost:8000/health
 # {"ok":true,"quotaUsedToday":0}
 ```
 
+`docker compose logs -f` follows the logs, and `docker compose stop` stops the stack.
+
 - Dashboard: http://localhost:5173
 - API docs: http://localhost:8000/docs
 
-**The sentiment model.** The first analysis downloads it, about 500 MB, and shows
-"Loading the sentiment model" while it does. Later starts reuse the copy in
-the `hf-cache` volume. The backend image installs CPU-only PyTorch, so no GPU
+**The sentiment model.** The first analysis downloads it, about 500 MB. Until
+the download finishes, the "Reading the mood of comments" step stays at 0 and
+shows how long ago the last update was. Later starts reuse the copy in the
+`hf-cache` volume. The backend image installs CPU-only PyTorch, so no GPU
 is needed. Labeling ran at about 16 comments per second in Docker on an arm64 laptop, so
 an analysis of 20,000 new comments takes around 20 minutes. Comments already
 labeled are never labeled again.

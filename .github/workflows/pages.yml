@@ -1,0 +1,63 @@
+name: Pages
+
+# The public demo: the frontend on GitHub Pages, running on the mock service
+# (sample data generated in the browser). It never talks to a backend, so this
+# workflow uses no secrets and must never set VITE_API_BASE_URL.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: read # configure-pages reads the Pages settings
+
+# One deployment at a time; a newer push waits rather than cancelling a deploy in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the demo
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - name: Refuse a backend URL (the demo uses the mock service only)
+        run: |
+          if [ -n "${VITE_API_BASE_URL+set}" ]; then
+            echo "::error::VITE_API_BASE_URL is set. The Pages demo must use the mock service only."
+            exit 1
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Build for /YoutubeAggregation/
+        # vite.config.ts also fails this build if VITE_API_BASE_URL appears in any .env file.
+        run: npm run build:pages
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
