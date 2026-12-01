@@ -1,16 +1,3 @@
 .app-main:focus {
   outline: none;
 }
-
-/* TRANSITIONAL: the old dashboard below the steps, until step 5 restyles it. */
-.results {
-  padding-top: 8px;
-  padding-bottom: 40px;
-}
-
-.app-footer {
-  padding-top: 8px;
-  padding-bottom: 40px;
-  color: var(--mute);
-  font-size: 13px;
-}

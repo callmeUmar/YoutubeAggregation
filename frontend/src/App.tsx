@@ -10,7 +10,7 @@ import { DEMO_ERROR_CHANNELS, DEMO_SUCCESS_CHANNEL } from './mock/mockAnalysisSe
 import './App.css';
 
 // Charts (Recharts) are only needed once a result exists; keep them out of the first load.
-const Dashboard = lazy(() => import('./dashboard/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Results = lazy(() => import('./results/Results').then((m) => ({ default: m.Results })));
 
 const RENDERING = { status: 'done', progress: 100, step: 'Preparing charts', phase: 'keywords', commentsFound: null } as const;
 const DEMO_CHANNELS = [DEMO_SUCCESS_CHANNEL, ...Object.keys(DEMO_ERROR_CHANNELS)];
@@ -63,20 +63,11 @@ export function App({ service, today = localToday() }: AppProps) {
         )}
         {state.status === 'success' && (
           <Suspense fallback={<Analyzing progress={RENDERING} />}>
-            <div className="container results">
-              <Dashboard key={state.result.key} result={state.result} service={service} />
-            </div>
+            <Results key={state.result.key} result={state.result} service={service} today={today} />
           </Suspense>
         )}
       </main>
 
-      {/* TRANSITIONAL: moves into the results footnote in step 5. */}
-      <footer className="container app-footer">
-        <p>
-          No generative AI: every figure is a count of comments labeled Loved it, Meh or Not a fan.
-          {isDemo && ' Currently showing demo data only.'}
-        </p>
-      </footer>
     </>
   );
 }

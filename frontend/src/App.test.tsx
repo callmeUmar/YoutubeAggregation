@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { AnalysisService } from './api/service';
 import type { AnalysisResult } from './api/types';
+import { notableChanges } from './results/changes';
+import { headline } from './results/headline';
 import { formatCount, formatPercent, sentimentShare } from './lib/format';
 import { createMockAnalysisService } from './mock/mockAnalysisService';
 
@@ -46,10 +48,6 @@ async function expectedResult(channel = '@creatorlab'): Promise<AnalysisResult> 
     periodB: { start: '2026-08-14', end: '2026-11-11' },
     groupBy: 'videoPublishedAt',
   });
-}
-
-function evidencePanel() {
-  return screen.getByRole('complementary', { name: /Evidence/ });
 }
 
 describe('step flow', () => {
@@ -188,40 +186,35 @@ describe('step flow', () => {
   });
 });
 
-describe('demo analysis rendering', () => {
-  it('labels results as demo data and shows summary numbers from the analysis', async () => {
+describe('results', () => {
+  it('states the finding and the figures computed from the analysis', async () => {
     const { user } = setup();
     expect(screen.getByRole('banner')).toHaveTextContent('Demo data');
     await analyze(user, '@CreatorLab');
-
-    expect(await screen.findByRole('note', { name: 'Demo data notice' })).toHaveTextContent(
-      /DEMO DATA.*not from the YouTube API/,
-    );
-    expect(screen.getByRole('heading', { name: /Creatorlab/ })).toBeInTheDocument();
-
     const expected = await expectedResult();
-    const summary = screen.getByRole('region', { name: 'Summary' });
+    const { A, B } = expected.periods;
 
-    const videos = within(summary).getByRole('heading', { name: 'Videos analyzed' }).closest('li')!;
-    expect(videos).toHaveTextContent(formatCount(expected.periods.A.videoCount));
-    expect(videos).toHaveTextContent(formatCount(expected.periods.B.videoCount));
+    const title = await screen.findByRole('heading', { level: 2, name: headline(expected) });
+    await waitFor(() => expect(title).toHaveFocus());
+    expect(title.nextElementSibling).toHaveTextContent(
+      `@creatorlab · May 16 to Aug 13 vs Aug 14 to Nov 11 · ${formatCount(A.commentCount + B.commentCount)} comments from ${formatCount(A.videoCount + B.videoCount)} videos`,
+    );
+    expect(screen.getByRole('note', { name: 'Demo data notice' })).toBeInTheDocument();
 
-    const comments = within(summary).getByRole('heading', { name: 'Comments analyzed' }).closest('li')!;
-    expect(comments).toHaveTextContent(formatCount(expected.periods.B.commentCount));
+    const tile = (label: string) => screen.getByText(label, { selector: '.fg span' }).closest('.fg')!;
+    expect(tile('Comments analyzed')).toHaveTextContent(formatCount(A.commentCount + B.commentCount));
+    expect(tile('Loved it')).toHaveTextContent(formatPercent(sentimentShare(B.sentiment, 'praise')));
+    expect(tile('Loved it')).toHaveTextContent(`from ${formatPercent(sentimentShare(A.sentiment, 'praise'))}`);
+    expect(tile('Likes per comment')).toHaveTextContent((B.likeCount / B.commentCount).toFixed(1));
 
-    const praise = within(summary).getByRole('heading', { name: 'Loved it' }).closest('li')!;
-    expect(praise).toHaveTextContent(formatPercent(sentimentShare(expected.periods.A.sentiment, 'praise')));
-    expect(praise).toHaveTextContent(formatPercent(sentimentShare(expected.periods.B.sentiment, 'praise')));
-
-    for (const title of ['Sentiment comparison', 'Trend within each period', 'Top keywords']) {
-      expect(screen.getByRole('region', { name: title })).toBeInTheDocument();
+    for (const name of ['Mood week by week', 'Overall mood', 'What people talk about']) {
+      expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
     const topB = expected.keywords.B[0]!;
     expect(
-      screen.getByRole('button', { name: new RegExp(`^${topB.term}: ${formatCount(topB.count)} comments in Period B`) }),
+      screen.getByRole('button', { name: new RegExp(`^${topB.term}: ${formatCount(topB.count)} comments in period B`) }),
     ).toBeInTheDocument();
   });
-
 });
 
 describe('coverage notice', () => {
@@ -234,7 +227,7 @@ describe('coverage notice', () => {
   it('is hidden when every coverage flag is clear', async () => {
     const { user } = setup();
     await analyze(user, '@creatorlab');
-    await screen.findByRole('heading', { name: /Creator Lab|creatorlab/i, level: 2 });
+    await screen.findByRole('region', { name: 'Overall mood' });
     expect(notice()).not.toBeInTheDocument();
   });
 
@@ -242,45 +235,39 @@ describe('coverage notice', () => {
     ['videoCapHit', (r: AnalysisResult) => ({ ...r, periods: { ...r.periods, B: { ...r.periods.B, videoCapHit: true } } })],
     ['commentCapHitVideos', (r: AnalysisResult) => ({ ...r, periods: { ...r.periods, A: { ...r.periods.A, commentCapHitVideos: 2 } } })],
     ['quotaLimited', (r: AnalysisResult) => ({ ...r, quotaLimited: true })],
-  ])('is shown when %s is set', async (_flag, patch) => {
+  ])('is a quiet chip under the headline when %s is set', async (_flag, patch) => {
     const { user } = setup(withCoverage(patch));
     await analyze(user, '@creatorlab');
-    expect(await screen.findByRole('note', { name: 'Partial data notice' })).toHaveTextContent(
-      'Partial data: video/comment limits or the daily quota were reached.',
-    );
+    const chip = await screen.findByRole('note', { name: 'Partial data notice' });
+    expect(chip).toHaveTextContent('Partial data: video/comment limits or the daily quota were reached');
+    expect(chip.closest('.head')).not.toBeNull();
   });
 });
 
-describe('comment evidence', () => {
-  it('shows matching comments with video links when a keyword is selected', async () => {
+describe('evidence drawer', () => {
+  const dialog = () => screen.getByRole('dialog');
+
+  it('opens from a keyword row with the matching total, and Esc returns focus to the row', async () => {
     const { user } = setup();
     await analyze(user, '@creatorlab');
-    const expected = await expectedResult();
-    const keyword = expected.keywords.B[0]!;
+    const keyword = (await expectedResult()).keywords.B[0]!;
+    const row = await screen.findByRole('button', { name: new RegExp(`^${keyword.term}: .* in period B\\.`) });
 
-    const panel = await screen.findByRole('complementary', { name: /Evidence/ });
-    expect(within(panel).getByText(/Select a keyword, a bar, or a trend point/)).toBeInTheDocument();
+    await user.click(row);
 
-    const button = screen.getByRole('button', { name: new RegExp(`^${keyword.term}: .* in Period B\\.`) });
-    await user.click(button);
-    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog()).getByRole('heading', { name: `“${keyword.term}”` })).toBeInTheDocument();
+    expect(await within(dialog()).findByText(`${formatCount(keyword.count)} comments mention it in period B. Showing the most liked.`)).toBeInTheDocument();
+    const items = within(within(dialog()).getByRole('list', { name: 'Comments' })).getAllByRole('listitem');
+    expect(items.length).toBeGreaterThan(0);
+    expect(within(dialog()).queryAllByRole('link')).toHaveLength(0); // demo comments are never linked
+    expect(within(dialog()).getByRole('button', { name: 'Close' })).toHaveFocus();
 
-    expect(within(panel).getByText(`Comments mentioning “${keyword.term}” in Period B`)).toBeInTheDocument();
-    const list = await within(panel).findByRole('list', { name: 'Comments' });
-    const items = within(list).getAllByRole('listitem');
-    expect(items).toHaveLength(Math.min(20, keyword.count));
-    expect(within(panel).getByText(`Showing ${items.length} of ${formatCount(keyword.count)} comments, most liked first`)).toBeInTheDocument();
-
-    for (const item of items) {
-      expect(item.querySelector('mark')).toHaveTextContent(new RegExp(keyword.term, 'i'));
-      // Demo video IDs are fictional, so they must never link to youtube.com.
-      expect(within(item).getByText('(demo video, not linked)')).toBeInTheDocument();
-    }
-    expect(within(panel).queryAllByRole('link')).toHaveLength(0);
-    expect(within(panel).getByText(/videos aren’t linked to YouTube/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(row).toHaveFocus();
   });
 
-  it('links evidence to YouTube videos only for real (non-demo) results', async () => {
+  it('links each comment to YouTube for real (non-demo) results', async () => {
     const base = createMockAnalysisService({ latencyMs: 0, now: () => NOW });
     const real: AnalysisService = {
       ...base,
@@ -289,96 +276,83 @@ describe('comment evidence', () => {
     };
     const { user } = setup(real);
     await analyze(user, '@creatorlab');
-    const expected = await expectedResult();
-    const keyword = expected.keywords.B[0]!;
+    const keyword = (await expectedResult()).keywords.B[0]!;
+    await user.click(await screen.findByRole('button', { name: new RegExp(`^${keyword.term}: .* in period B\\.`) }));
 
-    await user.click(await screen.findByRole('button', { name: new RegExp(`^${keyword.term}: .* in Period B\\.`) }));
-    const list = await within(evidencePanel()).findByRole('list', { name: 'Comments' });
+    const links = await within(dialog()).findAllByRole('link', { name: /Open on YouTube/ });
+    expect(links[0]).toHaveAttribute('href', expect.stringMatching(/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}&lc=/));
+    expect(links[0]).toHaveAttribute('target', '_blank');
     expect(screen.queryByRole('note', { name: 'Demo data notice' })).not.toBeInTheDocument();
-    for (const item of within(list).getAllByRole('listitem')) {
-      const link = within(item).getByRole('link', { name: /opens in a new tab/ });
-      expect(link).toHaveAttribute('href', expect.stringMatching(/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/));
-      expect(link).toHaveAttribute('target', '_blank');
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('narrows by mood chip and loads more pages', async () => {
+    const { user } = setup();
+    await analyze(user, '@creatorlab');
+    const keyword = (await expectedResult()).keywords.B[0]!;
+    await user.click(await screen.findByRole('button', { name: new RegExp(`^${keyword.term}: .* in period B\\.`) }));
+    await within(dialog()).findByRole('list', { name: 'Comments' });
+
+    await user.click(within(dialog()).getByRole('radio', { name: 'Not a fan' }));
+    expect(
+      await within(dialog()).findByText(`${formatCount(keyword.sentiment.criticism)} “Not a fan” comments mention it in period B. Showing the most liked.`),
+    ).toBeInTheDocument();
+    for (const item of within(within(dialog()).getByRole('list', { name: 'Comments' })).getAllByRole('listitem')) {
+      expect(within(item).getByText('Not a fan')).toBeInTheDocument();
     }
-  });
 
-  it('tags keywords missing from the other period as New (B) or Dropped (A)', async () => {
-    const { user } = setup();
-    await analyze(user, '@creatorlab');
-    const expected = await expectedResult();
-    const inA = new Set(expected.keywords.A.map((k) => k.term));
-    const inB = new Set(expected.keywords.B.map((k) => k.term));
-    const dropped = expected.keywords.A.find((k) => !inB.has(k.term))!;
-    const added = expected.keywords.B.find((k) => !inA.has(k.term))!;
-
-    const keywords = await screen.findByRole('region', { name: 'Top keywords' });
-    const term = (name: string, period: string) =>
-      within(keywords).getByRole('button', { name: new RegExp(`^${name}: .* in Period ${period}\\.`) });
-    expect(term(dropped.term, 'A')).toHaveTextContent('Dropped');
-    expect(term(added.term, 'B')).toHaveTextContent('New');
-  });
-
-  it('narrows evidence by sentiment and loads more pages', async () => {
-    const { user } = setup();
-    await analyze(user, '@creatorlab');
-    const expected = await expectedResult();
-    const keyword = expected.keywords.A[0]!;
-
-    await user.click(screen.getByRole('button', { name: new RegExp(`^${keyword.term}: .*Period A`) }));
-    const panel = evidencePanel();
-    await within(panel).findByRole('list', { name: 'Comments' });
-
-    await user.click(within(panel).getByRole('radio', { name: 'Not a fan' }));
-    await within(panel).findByText(
-      `Showing ${Math.min(20, keyword.sentiment.criticism)} of ${formatCount(keyword.sentiment.criticism)} comments, most liked first`,
+    await user.click(within(dialog()).getByRole('radio', { name: 'All' }));
+    await within(dialog()).findByRole('list', { name: 'Comments' });
+    const before = within(within(dialog()).getByRole('list', { name: 'Comments' })).getAllByRole('listitem').length;
+    await user.click(within(dialog()).getByRole('button', { name: 'Show more' }));
+    await waitFor(() =>
+      expect(within(within(dialog()).getByRole('list', { name: 'Comments' })).getAllByRole('listitem').length).toBeGreaterThan(before),
     );
-    const badges = within(within(panel).getByRole('list', { name: 'Comments' })).getAllByText('Not a fan');
-    expect(badges.length).toBe(Math.min(20, keyword.sentiment.criticism));
-
-    await user.click(within(panel).getByRole('radio', { name: 'All' }));
-    await within(panel).findByText(new RegExp(`^Showing 20 of ${formatCount(keyword.count)}`));
-    await user.click(within(panel).getByRole('button', { name: 'Load more comments' }));
-    await within(panel).findByText(new RegExp(`^Showing ${Math.min(40, keyword.count)} of ${formatCount(keyword.count)}`));
   });
 
-  it('opens sentiment evidence from the chart’s data table and clears it', async () => {
+  it('opens from an overall-mood segment, without mood chips, and closes from the backdrop', async () => {
     const { user } = setup();
     await analyze(user, '@creatorlab');
     const expected = await expectedResult();
-    const praiseA = expected.periods.A.sentiment.praise;
+    await user.click(await screen.findByRole('button', { name: /^Period A: Loved it \d+%/ }));
 
-    const chart = await screen.findByRole('region', { name: 'Sentiment comparison' });
-    await user.click(within(chart).getByText('View as table'));
-    await user.click(
-      within(chart).getByRole('button', { name: `Show ${formatCount(praiseA)} “Loved it” comments from Period A` }),
-    );
+    expect(within(dialog()).getByRole('heading', { name: '“Loved it”' })).toBeInTheDocument();
+    expect(
+      await within(dialog()).findByText(`${formatCount(expected.periods.A.sentiment.praise)} comments in period A. Showing the most liked.`),
+    ).toBeInTheDocument();
+    expect(within(dialog()).queryByRole('radio')).not.toBeInTheDocument();
 
-    const panel = evidencePanel();
-    expect(within(panel).getByText('“Loved it” comments in Period A')).toBeInTheDocument();
-    await within(panel).findByText(`Showing 20 of ${formatCount(praiseA)} comments, most liked first`);
-    // The sentiment is fixed by the selection, so no sentiment filter is offered.
-    expect(within(panel).queryByRole('radio', { name: 'Not a fan' })).not.toBeInTheDocument();
-
-    await user.click(within(panel).getByRole('button', { name: 'Clear' }));
-    expect(within(panel).getByText(/Select a keyword, a bar, or a trend point/)).toBeInTheDocument();
+    fireEvent.mouseDown(document.querySelector('.shade')!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('opens trend-bucket evidence from the trend table', async () => {
+  it('opens a week of the trend from "View as table"', async () => {
     const { user } = setup();
     await analyze(user, '@creatorlab');
-    const expected = await expectedResult();
-    const bucket = expected.trend.find((b) => b.period === 'B' && b.commentCount > 0)!;
+    const bucket = (await expectedResult()).trend.find((b) => b.period === 'B' && b.commentCount > 0)!;
+    await user.click(await screen.findByRole('button', { name: 'View as table' }));
+    await user.click(screen.getByRole('button', { name: `Read the ${formatCount(bucket.commentCount)} comments of Week ${bucket.index + 1} of B` }));
 
-    const trend = await screen.findByRole('region', { name: 'Trend within each period' });
-    await user.click(within(trend).getByText('View as table'));
-    await user.click(
-      within(trend).getByRole('button', { name: new RegExp(`^Show comments for Period B, Week ${bucket.index + 1},`) }),
-    );
+    expect(within(dialog()).getByRole('heading', { name: `“Week ${bucket.index + 1} of B”` })).toBeInTheDocument();
+    expect(await within(dialog()).findByText(new RegExp(`^${formatCount(bucket.commentCount)} comments on videos published`))).toBeInTheDocument();
+    await user.click(within(dialog()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
 
-    const panel = evidencePanel();
-    expect(within(panel).getByText(new RegExp(`Period B, Week ${bucket.index + 1}`))).toBeInTheDocument();
-    await within(panel).findByText(new RegExp(`of ${formatCount(bucket.commentCount)} comments`));
+  it('change cards open the term across both periods and show a quote from period B', async () => {
+    const { user } = setup();
+    await analyze(user, '@creatorlab');
+    const changes = notableChanges(await expectedResult());
+    if (changes.length === 0) {
+      expect(screen.queryByRole('heading', { name: 'What notably changed' })).not.toBeInTheDocument();
+      return;
+    }
+    const card = await screen.findByRole('button', { name: new RegExp(changes[0]!.title) });
+    await waitFor(() => expect(card.querySelector('.q')).not.toBeNull());
+    expect(card).toHaveTextContent(/→ [\d,]+ mentions/);
+
+    await user.click(card);
+    expect(within(dialog()).getByRole('heading', { name: `“${changes[0]!.term}”` })).toBeInTheDocument();
+    expect(await within(dialog()).findByText(/comments? mentions? it\. Showing the most liked\./)).toBeInTheDocument();
   });
 });
 

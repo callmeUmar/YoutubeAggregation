@@ -1,0 +1,273 @@
+/*
+ * Results. Values from design/aggregator-concept.html (#res, .head, .figs,
+ * .grid2, .fig, svg text, .mood, .stackbar, .changes, .chg, .kws, .kw, .note).
+ * Additions are marked.
+ */
+.res {
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 8px max(4vw, 16px) 60px;
+}
+
+.head {
+  scroll-margin-top: 72px;
+  padding: 26px 0 18px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 22px;
+}
+.head h2 {
+  font-size: clamp(28px, 4vw, 42px);
+  font-weight: 900;
+  max-width: 24ch;
+  scroll-margin-top: 72px;
+}
+.head h2:focus {
+  outline: none;
+}
+.head p {
+  color: var(--mute);
+  margin: 10px 0 0;
+}
+/* Addition: quiet chips for partial data and demo data. */
+.head__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.head__chips .chip {
+  white-space: normal;
+  color: var(--mute);
+}
+
+.figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.fig {
+  position: relative;
+  min-height: 300px;
+}
+.fig svg text {
+  font: 13px Roboto, system-ui, sans-serif;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 4px;
+}
+.fig .trend-hit {
+  cursor: pointer;
+}
+/* Additions: tooltip, "View as table" link and table. */
+.chart-tip {
+  display: grid;
+  gap: 2px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.chart-tip span,
+.chart-tip small {
+  color: var(--mute);
+}
+.quiet-link {
+  position: relative;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-top: 8px;
+  color: var(--mute);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 24px;
+}
+.quiet-link::after {
+  content: '';
+  position: absolute;
+  inset: -10px -4px;
+}
+.quiet-link:hover {
+  color: var(--ink);
+}
+.quiet-link:disabled {
+  text-decoration: none;
+}
+.table-scroll {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+.data-table {
+  font-size: 14px;
+}
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.data-table thead th {
+  color: var(--mute);
+  font-weight: 500;
+}
+.data-table .quiet-link {
+  margin: 0;
+  color: var(--ink);
+}
+
+.mood {
+  display: grid;
+  gap: 16px;
+  margin-top: 6px;
+}
+.mood .lab {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.mood .lab span {
+  color: var(--mute);
+  white-space: nowrap;
+}
+.stackbar {
+  display: flex;
+  height: 34px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.stackbar button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+  transition: flex-basis 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.stackbar button:focus-visible {
+  outline-offset: -3px; /* addition: inside the bar, which clips its overflow */
+}
+
+.changes-title {
+  font-size: 22px;
+  font-weight: 900;
+  margin: 26px 0 12px;
+}
+.changes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15em, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.chg {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+.chg:hover {
+  border-color: var(--red);
+  transform: translateY(-2px);
+}
+.chg b {
+  display: block;
+  font-size: 17px;
+  margin: 4px 0;
+}
+.chg span {
+  color: var(--mute);
+  font-size: 14px;
+}
+.chg .q {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--ink);
+  font-style: italic;
+}
+
+.kws {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.kws h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.kws__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.kws__empty {
+  color: var(--mute);
+  font-size: 14px;
+}
+.kw {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr) 3em;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 5px 4px;
+  border-radius: 8px;
+  text-align: left;
+  min-height: 34px;
+}
+.kw:hover {
+  background: var(--chip);
+}
+.kw > span:first-child {
+  overflow-wrap: anywhere;
+}
+.kw .n {
+  text-align: right;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+
+.note {
+  color: var(--mute);
+  font-size: 13px;
+  margin-top: 22px;
+}
+
+@media (max-width: 820px) {
+  .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .kws {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

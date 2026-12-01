@@ -4,23 +4,6 @@ import { formatResetTime } from '../lib/format';
 import './StatusViews.css';
 
 /* ------------------------------------------------------------------ */
-/* Demo banner                                                         */
-/* ------------------------------------------------------------------ */
-
-export function DemoBanner() {
-  return (
-    <div className="demo-banner" role="note" aria-label="Demo data notice">
-      <Icon name="flask" size={18} />
-      <p>
-        <strong>DEMO DATA.</strong> These numbers and comments are generated locally from a fixed seed so the
-        dashboard can be reviewed before the backend is ready. They are <strong>not</strong> from the YouTube API and
-        don’t describe any real channel.
-      </p>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Errors                                                              */
 /* ------------------------------------------------------------------ */
 
