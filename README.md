@@ -171,7 +171,11 @@ structure and design.
 
 ```bash
 pytest
+ruff check backend
 ```
+
+CI (`.github/workflows/ci.yml`) runs the same two commands on Python 3.12, and
+`npm run check` for the frontend, on every pull request and every push to `main`.
 
 Tests use throwaway SQLite databases. They **never** call the live YouTube API:
 outbound network access is blocked in `tests/conftest.py`. A fake client

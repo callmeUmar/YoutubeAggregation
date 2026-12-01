@@ -20,7 +20,7 @@ state-management or UI-kit libraries (routing is the URL hash).
 
 ## Requirements
 
-- Node.js 20.19+ (developed on Node 24)
+- Node.js 20.19+ (developed on Node 24, the version in `.nvmrc` that CI and the Docker build use)
 - npm 10+
 
 ## Install
