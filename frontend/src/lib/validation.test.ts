@@ -25,8 +25,8 @@ describe('parseChannelInput', () => {
   });
 
   it.each([
-    ['', /Enter a YouTube channel/],
-    ['   ', /Enter a YouTube channel/],
+    ['', /Enter a channel first/],
+    ['   ', /Enter a channel first/],
     ['@ab', /3–30 characters/],
     [`@${'a'.repeat(31)}`, /3–30 characters/],
     ['@bad handle', /spaces/],
@@ -62,7 +62,7 @@ describe('validateAnalysisForm', () => {
 
   it('rejects a range that ends before it starts', () => {
     const errors = validateAnalysisForm({ ...valid, periodB: { start: '2026-10-31', end: '2026-08-01' } }, TODAY);
-    expect(errors.periodB).toMatch(/starts after it ends/);
+    expect(errors.periodB).toMatch(/start date must be on or before the end date/);
   });
 
   it('rejects future dates', () => {

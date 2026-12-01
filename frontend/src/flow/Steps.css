@@ -1,0 +1,253 @@
+/*
+ * The step flow and the analyzing screen. Values are copied from
+ * design/aggregator-concept.html (.col, .step, .sum, .done, .body, .inner,
+ * .pad, .hint, .row, inputs, .err, .vids, .thumb, #run, .meter, .ticks).
+ * Additions are marked.
+ */
+
+.col {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 28px max(4vw, 16px) 8px;
+}
+
+.step {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  margin-bottom: 12px;
+  animation: rise 0.4s ease-out;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sum {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.done .sum {
+  display: flex;
+}
+.sum .k {
+  color: var(--mute);
+  font-size: 14px;
+  width: 6.5em;
+  flex: none;
+}
+.sum .v {
+  font-weight: 500;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.sum button {
+  position: relative;
+  background: none;
+  border: 0;
+  color: var(--redink);
+  font-weight: 500;
+  min-height: 40px;
+  padding: 0 6px;
+}
+/* Addition: 44px tap target for Edit, same look. */
+.sum button::after {
+  content: '';
+  position: absolute;
+  inset: -2px 0;
+}
+.done {
+  background: var(--chip);
+  border-color: transparent;
+}
+
+.body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.35s ease;
+}
+.done .body {
+  grid-template-rows: 0fr;
+}
+.inner {
+  overflow: hidden;
+  min-height: 0;
+  /* Addition: a positioning context, so absolutely positioned descendants
+     (visually hidden labels) are clipped with the collapsed card instead of
+     stretching the page. */
+  position: relative;
+}
+.pad {
+  padding: 22px;
+}
+.step h2 {
+  font-size: 24px;
+  font-weight: 700;
+}
+.step h2:focus {
+  outline: none;
+}
+.hint {
+  color: var(--mute);
+  margin: 6px 0 16px;
+  font-size: 15px;
+}
+.row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--mute);
+  flex: 1 1 150px;
+}
+.col input[type='text'],
+.col input[type='date'] {
+  font-size: 16px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 11px 14px;
+  min-height: 46px;
+  width: 100%;
+}
+/* Addition: invalid fields are marked by more than the message below them. */
+.col input[aria-invalid='true'] {
+  border-color: var(--redink);
+}
+.row .grow {
+  flex: 1 1 220px;
+}
+.err {
+  color: var(--redink);
+  font-size: 14px;
+  min-height: 1.4em;
+  margin: 8px 0 0;
+}
+
+/* Addition: demo-channel shortcuts under step 1 (demo mode only). */
+.demo-channels {
+  margin: 6px 0 0;
+  align-items: center;
+}
+.demo-channels > span {
+  color: var(--mute);
+  font-size: 14px;
+  margin-right: 2px;
+}
+
+.vids {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.vids label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.vids label:hover {
+  background: var(--chip);
+}
+.vids input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--red);
+  flex: none;
+}
+.thumb {
+  width: 64px;
+  aspect-ratio: 16/9;
+  border-radius: 8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  object-fit: cover; /* addition: real thumbnails are <img> */
+  background: var(--chip);
+}
+.vids span.t {
+  flex: 1;
+  font-size: 15px;
+}
+.vids small {
+  color: var(--mute);
+  white-space: nowrap;
+}
+/* Addition: loading / empty / error messages inside the videos step. */
+.vids-note {
+  color: var(--mute);
+  margin: 0 0 12px;
+}
+.vids-note .ghost {
+  margin-left: 10px;
+}
+
+.run {
+  text-align: center;
+  padding: 30px 16px;
+}
+.run h2 {
+  font-size: 26px;
+  font-weight: 900;
+}
+.meter {
+  height: 6px;
+  border-radius: 9px;
+  background: var(--chip);
+  overflow: hidden;
+  margin: 18px auto 14px;
+  max-width: 420px;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--red);
+  transition: width 0.4s;
+}
+.ticks {
+  list-style: none;
+  padding: 0;
+  margin: 0 auto;
+  max-width: 320px;
+  text-align: left;
+  color: var(--mute);
+}
+.ticks li {
+  padding: 4px 0;
+}
+.ticks li.ok {
+  color: var(--ink);
+}
+.ticks li.ok::before {
+  content: '✓ ';
+  color: var(--good);
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .sum .k {
+    width: auto;
+  }
+}

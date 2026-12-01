@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import type { AnalysisService } from './api/service';
 import type { AnalysisResult } from './api/types';
@@ -16,12 +16,27 @@ function setup(service: AnalysisService = createMockAnalysisService({ latencyMs:
   return { user, service };
 }
 
-/** Runs the default form (last 90 vs previous 90 days) and returns the same result the UI shows. */
-async function analyze(user: ReturnType<typeof userEvent.setup>, channel: string) {
-  const input = screen.getByLabelText('YouTube channel');
+type User = ReturnType<typeof userEvent.setup>;
+const step = (label: string) => screen.getByRole('region', { name: label });
+const next = async (user: User, label: string) =>
+  user.click(within(await screen.findByRole('region', { name: label })).getByRole('button', { name: 'Next' }));
+
+/** Steps 1–3 with the default periods (last 90 vs previous 90 days), up to the video list. */
+async function goToVideos(user: User, channel: string) {
+  const input = screen.getByRole('textbox', { name: 'Channel' });
   await user.clear(input);
   await user.type(input, channel);
-  await user.click(screen.getByRole('button', { name: 'Analyze' }));
+  await next(user, 'Channel');
+  await next(user, 'Period A');
+  await next(user, 'Period B');
+  return screen.findByRole('region', { name: 'Videos' });
+}
+
+/** The whole flow with every video ticked; the result matches `expectedResult()`. */
+async function analyze(user: User, channel: string) {
+  const videos = await goToVideos(user, channel);
+  await within(videos).findByRole('list', { name: 'Videos' });
+  await user.click(within(videos).getByRole('button', { name: 'Analyze comments' }));
 }
 
 async function expectedResult(channel = '@creatorlab'): Promise<AnalysisResult> {
@@ -37,66 +52,146 @@ function evidencePanel() {
   return screen.getByRole('complementary', { name: /Evidence/ });
 }
 
-describe('analysis form validation', () => {
-  it('blocks submission and focuses the channel field when it is empty', async () => {
+describe('step flow', () => {
+  it('collapses a finished step into a summary row and opens the next one', async () => {
     const { user } = setup();
-    await user.click(screen.getByRole('button', { name: 'Analyze' }));
+    await user.type(screen.getByRole('textbox', { name: 'Channel' }), 'youtube.com/@CreatorLab{Enter}');
 
-    const input = screen.getByLabelText('YouTube channel');
+    expect(step('Channel')).toHaveClass('done');
+    expect(within(step('Channel')).getByText('@creatorlab', { selector: '.v' })).toBeInTheDocument();
+    await waitFor(() => expect(within(step('Period A')).getByLabelText('From')).toHaveFocus());
+    expect(screen.queryByRole('region', { name: 'Period B' })).not.toBeInTheDocument();
+  });
+
+  it('Edit reopens a step and keeps the later ones', async () => {
+    const { user } = setup();
+    await user.type(screen.getByRole('textbox', { name: 'Channel' }), '@creatorlab{Enter}');
+    await next(user, 'Period A');
+
+    await user.click(within(step('Channel')).getByRole('button', { name: 'Edit channel' }));
+
+    expect(step('Channel')).not.toHaveClass('done');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Channel' })).toHaveFocus());
+    expect(step('Period A')).toHaveClass('done');
+    expect(within(step('Period A')).getByText('May 16 to Aug 13')).toBeInTheDocument();
+  });
+
+  it('validates the channel inline and keeps the step open', async () => {
+    const { user } = setup();
+    const input = screen.getByRole('textbox', { name: 'Channel' });
+
+    await next(user, 'Channel');
+    expect(within(step('Channel')).getByText('Enter a channel first.')).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input).toHaveFocus();
-    expect(input).toHaveAccessibleDescription(/Enter a YouTube channel handle/);
-    // Still idle: nothing was analyzed.
-    expect(screen.getByRole('heading', { name: /Compare how viewers responded/ })).toBeInTheDocument();
-  });
+    expect(input).toHaveAccessibleDescription('Enter a channel first.');
 
-  it('explains invalid handles and video links, then clears the error once fixed', async () => {
-    const { user } = setup();
-    const input = screen.getByLabelText('YouTube channel');
-
-    await user.type(input, '@ab');
-    await user.click(screen.getByRole('button', { name: 'Analyze' }));
-    expect(screen.getByText(/Handles are 3–30 characters long/)).toBeInTheDocument();
-
+    await user.type(input, '@ab{Enter}');
+    expect(within(step('Channel')).getByText(/Handles are 3–30 characters long/)).toBeInTheDocument();
     await user.clear(input);
-    await user.type(input, 'https://youtu.be/dQw4w9WgXcQ');
-    expect(screen.getByText(/That’s a video link/)).toBeInTheDocument();
-
-    await user.clear(input);
-    await user.type(input, '@creatorlab');
-    expect(input).not.toHaveAttribute('aria-invalid');
+    await user.type(input, 'https://youtu.be/dQw4w9WgXcQ{Enter}');
+    expect(within(step('Channel')).getByText(/That’s a video link/)).toBeInTheDocument();
+    expect(step('Channel')).not.toHaveClass('done');
   });
 
-  it('validates date ranges: order and overlap', async () => {
+  it('keeps every date rule: order, future, overlap', async () => {
     const { user } = setup();
-    await user.type(screen.getByLabelText('YouTube channel'), '@creatorlab');
+    await user.type(screen.getByRole('textbox', { name: 'Channel' }), '@creatorlab{Enter}');
+    const periodA = await screen.findByRole('region', { name: 'Period A' });
 
-    const periodB = screen.getByRole('group', { name: 'Period B' });
-    fireEvent.change(within(periodB).getByLabelText('From'), { target: { value: '2026-11-01' } });
-    fireEvent.change(within(periodB).getByLabelText('To'), { target: { value: '2026-10-01' } });
-    await user.click(screen.getByRole('button', { name: 'Analyze' }));
-    expect(screen.getByText(/Period B starts after it ends/)).toBeInTheDocument();
-    expect(within(periodB).getByLabelText('From')).toHaveFocus();
+    fireEvent.change(within(periodA).getByLabelText('From'), { target: { value: '2026-08-01' } });
+    fireEvent.change(within(periodA).getByLabelText('To'), { target: { value: '2026-07-01' } });
+    await next(user, 'Period A');
+    expect(within(periodA).getByText('The start date must be on or before the end date.')).toBeInTheDocument();
+    expect(within(periodA).getByLabelText('From')).toHaveFocus();
 
-    fireEvent.change(within(periodB).getByLabelText('From'), { target: { value: '2026-08-01' } });
-    fireEvent.change(within(periodB).getByLabelText('To'), { target: { value: '2026-09-01' } });
-    expect(screen.getByText(/The two periods overlap/)).toBeInTheDocument();
+    fireEvent.change(within(periodA).getByLabelText('To'), { target: { value: '2026-12-01' } });
+    await next(user, 'Period A');
+    expect(within(periodA).getByText('Dates can’t be in the future.')).toBeInTheDocument();
+
+    fireEvent.change(within(periodA).getByLabelText('To'), { target: { value: '2026-09-01' } });
+    await next(user, 'Period A');
+    await next(user, 'Period B');
+    expect(within(step('Period B')).getByText("The two periods overlap. Pick ranges that don't.")).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Videos' })).not.toBeInTheDocument();
   });
 
-  it('applies quick-compare presets', async () => {
+  it('fills a period from the concept’s chips, computed from today', async () => {
     const { user } = setup();
-    await user.click(screen.getByRole('button', { name: 'Last 30 days vs previous 30' }));
-    const periodB = screen.getByRole('group', { name: 'Period B' });
-    expect(within(periodB).getByLabelText('From')).toHaveValue('2026-10-13');
+    await user.type(screen.getByRole('textbox', { name: 'Channel' }), '@creatorlab{Enter}');
+    const periodA = await screen.findByRole('region', { name: 'Period A' });
+
+    await user.click(within(periodA).getByRole('button', { name: 'Last summer (Jun–Aug)' }));
+    expect(within(periodA).getByLabelText('From')).toHaveValue('2026-06-01');
+    expect(within(periodA).getByLabelText('To')).toHaveValue('2026-08-31');
+    await user.click(within(periodA).getByRole('button', { name: 'Jan to Mar' }));
+    expect(within(periodA).getByLabelText('To')).toHaveValue('2026-03-31');
+
+    await next(user, 'Period A');
+    const periodB = await screen.findByRole('region', { name: 'Period B' });
+    await user.click(within(periodB).getByRole('button', { name: 'Last 3 months' }));
+    expect(within(periodB).getByLabelText('From')).toHaveValue('2026-09-01');
+    await user.click(within(periodB).getByRole('button', { name: 'Last 30 days' }));
+    expect(within(periodB).getByLabelText('From')).toHaveValue('2026-10-12');
     expect(within(periodB).getByLabelText('To')).toHaveValue(TODAY);
-    expect(screen.getByRole('button', { name: 'Last 30 days vs previous 30' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('lists the videos ticked, sends unticked ones as excludedVideoIds, and needs at least one', async () => {
+    const base = createMockAnalysisService({ latencyMs: 0, now: () => NOW });
+    const runAnalysis = vi.fn(base.runAnalysis);
+    const { user } = setup({ ...base, runAnalysis });
+    const videos = await goToVideos(user, '@creatorlab');
+    const boxes = within(await within(videos).findByRole('list', { name: 'Videos' })).getAllByRole('checkbox');
+    expect(boxes.length).toBeGreaterThan(2);
+    expect(boxes.every((box) => (box as HTMLInputElement).checked)).toBe(true);
+
+    for (const box of boxes) await user.click(box);
+    await user.click(within(videos).getByRole('button', { name: 'Analyze comments' }));
+    expect(within(videos).getByText('Pick at least one video.')).toBeInTheDocument();
+    expect(runAnalysis).not.toHaveBeenCalled();
+
+    for (const box of boxes.slice(1)) await user.click(box);
+    await user.click(within(videos).getByRole('button', { name: 'Analyze comments' }));
+    expect(step('Videos')).toHaveClass('done');
+    expect(within(step('Videos')).getByText(`${boxes.length - 1} of ${boxes.length} videos`)).toBeInTheDocument();
+    const listed = await base.listVideos({
+      channel: '@creatorlab',
+      periodA: { start: '2026-05-16', end: '2026-08-13' },
+      periodB: { start: '2026-08-14', end: '2026-11-11' },
+    });
+    expect(runAnalysis.mock.calls[0]![0].excludedVideoIds).toEqual([listed[0]!.id]);
+  });
+
+  it('"New analysis" cancels and returns to step 1, keeping the inputs', async () => {
+    const { user } = setup();
+    await analyze(user, '@creatorlab');
+    await screen.findByRole('note', { name: 'Demo data notice' });
+
+    await user.click(screen.getByRole('button', { name: 'New analysis' }));
+
+    expect(screen.queryByRole('note', { name: 'Demo data notice' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Period A' })).not.toBeInTheDocument();
+    expect(step('Channel')).not.toHaveClass('done');
+    expect(screen.getByRole('textbox', { name: 'Channel' })).toHaveValue('@creatorlab');
+  });
+
+  it('shows the analyzing checklist while the job runs', async () => {
+    const { user } = setup(createMockAnalysisService({ latencyMs: 300, now: () => NOW }));
+    await analyze(user, '@creatorlab');
+
+    expect(screen.getByRole('heading', { name: 'Reading the comments…' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.getByText('Finding videos in both periods')).toBeInTheDocument();
+    expect(await screen.findByText(/^Reading [\d,]+ comments and replies/)).toBeInTheDocument();
+    expect(await screen.findByRole('note', { name: 'Demo data notice' }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 });
 
 describe('demo analysis rendering', () => {
   it('labels results as demo data and shows summary numbers from the analysis', async () => {
     const { user } = setup();
-    expect(screen.getByText('Demo mode')).toBeInTheDocument();
+    expect(screen.getByRole('banner')).toHaveTextContent('Demo data');
     await analyze(user, '@CreatorLab');
 
     expect(await screen.findByRole('note', { name: 'Demo data notice' })).toHaveTextContent(
@@ -127,14 +222,6 @@ describe('demo analysis rendering', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a loading state while the analysis runs', async () => {
-    const { user } = setup(createMockAnalysisService({ latencyMs: 300, now: () => NOW }));
-    await analyze(user, '@creatorlab');
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Analyzing…' })).toBeInTheDocument();
-    expect(await screen.findByRole('note', { name: 'Demo data notice' }, { timeout: 3000 })).toBeInTheDocument();
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  });
 });
 
 describe('coverage notice', () => {
@@ -296,28 +383,50 @@ describe('comment evidence', () => {
 });
 
 describe('error states', () => {
-  it('explains an unknown channel and returns focus to the channel field', async () => {
+  it('an unknown channel reopens step 1 with the message inline', async () => {
     const { user } = setup();
-    await analyze(user, '@demo-not-found');
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('We couldn’t find that channel');
-    await user.click(within(alert).getByRole('button', { name: 'Edit channel' }));
-    expect(screen.getByLabelText('YouTube channel')).toHaveFocus();
+    await goToVideos(user, '@demo-not-found');
+
+    await waitFor(() => expect(step('Channel')).not.toHaveClass('done'));
+    expect(within(step('Channel')).getByText('No YouTube channel matches @demo-not-found.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Channel' })).toHaveFocus());
   });
 
-  it('explains when comments are unavailable', async () => {
+  it('explains when comments are unavailable and reopens the dates', async () => {
     const { user } = setup();
     await analyze(user, '@demo-no-comments');
-    expect(await screen.findByRole('alert')).toHaveTextContent('No comments to analyze');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No comments to analyze');
+    await user.click(within(alert).getByRole('button', { name: 'Change dates' }));
+    expect(step('Period A')).not.toHaveClass('done');
+    await waitFor(() => expect(within(step('Period A')).getByLabelText('From')).toHaveFocus());
   });
 
   it('explains an exhausted quota with the Pacific-time reset', async () => {
     const { user } = setup();
-    await analyze(user, '@demo-quota');
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Daily YouTube quota reached');
+    const videos = await goToVideos(user, '@demo-quota');
+    const alert = await within(videos).findByRole('alert');
+    expect(alert).toHaveTextContent(/quota has been used up/);
     expect(alert).toHaveTextContent(/resets at midnight Pacific time/);
     expect(within(alert).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when the video list cannot be reached', async () => {
+    let calls = 0;
+    const base = createMockAnalysisService({ latencyMs: 0, now: () => NOW });
+    const flaky: AnalysisService = {
+      ...base,
+      listVideos: (request, options) => {
+        calls += 1;
+        return calls === 1 ? Promise.reject(new TypeError('Failed to fetch')) : base.listVideos(request, options);
+      },
+    };
+    const { user } = setup(flaky);
+    const videos = await goToVideos(user, '@creatorlab');
+    const alert = await within(videos).findByRole('alert');
+    expect(alert).toHaveTextContent("Can't reach the analysis service.");
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await within(videos).findByRole('list', { name: 'Videos' })).toBeInTheDocument();
   });
 
   it('offers a retry for network failures', async () => {

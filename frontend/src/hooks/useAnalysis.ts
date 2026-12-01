@@ -44,5 +44,12 @@ export function useAnalysis(service: AnalysisService) {
     [service],
   );
 
-  return { state, run };
+  /** Abort a running analysis and forget its result ("New analysis", or a step reopened). */
+  const reset = useCallback(() => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setState({ status: 'idle' });
+  }, []);
+
+  return { state, run, reset };
 }

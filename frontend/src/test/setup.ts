@@ -1,3 +1,5 @@
+// First: React decides which animation events to listen for when it loads.
+import './polyfills';
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';

@@ -26,6 +26,9 @@ interface LandingProps {
 
 export function Landing({ intro, onStart }: LandingProps) {
   const [leaving, setLeaving] = useState(false);
+  // The cue is invisible until its fade starts (4.7s): keep it out of the tab order until then.
+  const [cueShown, setCueShown] = useState(false);
+  const cueFocusable = !intro || cueShown;
   const howRef = useRef<HTMLElement>(null);
 
   const start = () => {
@@ -57,7 +60,16 @@ export function Landing({ intro, onStart }: LandingProps) {
           <h1>Aggregator</h1>
           <p>Comment insights for YouTube channels</p>
         </div>
-        <button type="button" className="cue" aria-label="Scroll down" onClick={scrollToHow}>
+        <button
+          type="button"
+          className="cue"
+          aria-label="Scroll down"
+          tabIndex={cueFocusable ? undefined : -1}
+          onClick={scrollToHow}
+          onAnimationStart={(event) => {
+            if (event.target === event.currentTarget && event.animationName === 'fade') setCueShown(true);
+          }}
+        >
           Scroll down
           <svg width="16" height="40" viewBox="0 0 16 40" aria-hidden="true" focusable="false">
             <path d="M8 2v34M2 30l6 7 6-7" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

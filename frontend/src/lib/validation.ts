@@ -22,7 +22,7 @@ const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com'
  */
 export function parseChannelInput(raw: string): ChannelParseResult {
   const input = raw.trim();
-  if (!input) return fail('Enter a YouTube channel handle, ID, or URL.');
+  if (!input) return fail('Enter a channel first.');
 
   if (looksLikeUrl(input)) return parseChannelUrl(input);
   if (/\s/.test(input)) return fail('Channel handles can’t contain spaces.');
@@ -114,7 +114,7 @@ export function validateAnalysisForm(values: AnalysisFormValues, today: string):
   const bValid = validatePeriod('periodB', 'Period B', values.periodB, today, errors);
 
   if (aValid && bValid && rangesOverlap(values.periodA, values.periodB)) {
-    errors.periodB = 'The two periods overlap. Pick ranges that don’t share any days.';
+    errors.periodB = "The two periods overlap. Pick ranges that don't.";
   }
   return errors;
 }
@@ -151,7 +151,7 @@ function validatePeriod(
   if (!ok) return false;
 
   if (range.start > range.end) {
-    errors[key] = `${label} starts after it ends. Swap the dates or pick a new range.`;
+    errors[key] = 'The start date must be on or before the end date.';
     return false;
   }
   if (rangeLengthDays(range) > MAX_PERIOD_DAYS) {

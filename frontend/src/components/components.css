@@ -213,10 +213,13 @@ button.chip:hover {
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
-.bar b {
+.bar b,
+.bar .bar__name {
   font-weight: 900;
   font-size: 19px;
   letter-spacing: -0.02em;
+  line-height: 1.55; /* the concept's <b> inherits the body's 1.55 */
+  margin: 0;
   flex: none;
 }
 .bar .ghost {

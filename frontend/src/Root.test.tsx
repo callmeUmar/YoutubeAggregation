@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockAnalysisService } from './mock/mockAnalysisService';
@@ -22,8 +22,9 @@ function setup() {
   return { user, ...view };
 }
 
-const landingHeading = () => screen.queryByRole('heading', { level: 1, name: 'Aggregator' });
-const channelInput = () => screen.queryByLabelText('YouTube channel');
+// The app bar's wordmark is an h1 "Aggregator" too, so the landing is found by its intro region.
+const landingHeading = () => screen.queryByRole('region', { name: 'Intro' });
+const channelInput = () => screen.queryByRole('textbox', { name: 'Channel' });
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
@@ -110,5 +111,24 @@ describe('reduced motion', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start analyzing' }));
     await waitFor(() => expect(channelInput()).toBeInTheDocument(), { timeout: 100 });
+  });
+});
+
+describe('scroll cue focus', () => {
+  it('stays out of the tab order until it fades in during the intro', () => {
+    setup();
+    const cue = screen.getByRole('button', { name: 'Scroll down' });
+    expect(cue).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.animationStart(cue.querySelector('svg')!, { animationName: 'bob' }); // the arrow's own animation doesn't count
+    expect(cue).toHaveAttribute('tabindex', '-1');
+    fireEvent.animationStart(cue, { animationName: 'fade' });
+    expect(cue).not.toHaveAttribute('tabindex');
+  });
+
+  it('is focusable at once on a still landing (reduced motion)', () => {
+    mockReducedMotion(true);
+    setup();
+    expect(screen.getByRole('button', { name: 'Scroll down' })).not.toHaveAttribute('tabindex');
   });
 });

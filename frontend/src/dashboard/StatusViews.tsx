@@ -1,6 +1,6 @@
 import type { AnalysisError, AnalysisErrorCode } from '../api/errors';
-import type { AnalysisProgress } from '../api/types';
 import { Icon, type IconName } from '../components/Icon';
+import { formatResetTime } from '../lib/format';
 import './StatusViews.css';
 
 /* ------------------------------------------------------------------ */
@@ -17,81 +17,6 @@ export function DemoBanner() {
         don’t describe any real channel.
       </p>
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Idle                                                                */
-/* ------------------------------------------------------------------ */
-
-const STEPS = [
-  { title: 'Enter a channel', body: 'Use the channel’s @handle, its link, or its UC… channel ID.' },
-  { title: 'Pick two periods', body: 'Videos are grouped by the date they were published.' },
-  { title: 'Follow the evidence', body: 'Click any keyword, bar, or trend point to read the comments behind it.' },
-];
-
-export function IdleState() {
-  return (
-    <section className="status-panel idle" aria-labelledby="idle-title">
-      <div className="status-panel__icon">
-        <Icon name="bars" size={22} />
-      </div>
-      <h2 id="idle-title" className="status-panel__title">
-        Compare how viewers responded across two periods
-      </h2>
-      <p className="status-panel__body">
-        Every number is a count of labeled comments (praise, neutral, or criticism), and every number links back to
-        the comments it came from.
-      </p>
-      <ol className="idle__steps">
-        {STEPS.map((step, i) => (
-          <li key={step.title}>
-            <span className="idle__step-number" aria-hidden="true">
-              {i + 1}
-            </span>
-            <div>
-              <h3>{step.title}</h3>
-              <p>{step.body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Loading                                                             */
-/* ------------------------------------------------------------------ */
-
-export function LoadingState({ channel, progress }: { channel: string; progress: AnalysisProgress }) {
-  return (
-    <section className="status-panel loading" aria-labelledby="loading-title" aria-busy="true">
-      <h2 id="loading-title" className="status-panel__title">
-        Analyzing {channel}
-      </h2>
-      <div
-        className="progress"
-        role="progressbar"
-        aria-labelledby="loading-title"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={progress.progress}
-        aria-valuetext={`${progress.progress}% · ${progress.step ?? 'Working'}`}
-      >
-        <div className="progress__fill" style={{ width: `${Math.max(progress.progress, 4)}%` }} />
-      </div>
-      <p className="status-panel__body" aria-live="polite">
-        {progress.step ?? 'Working'}…
-      </p>
-      <div className="skeleton-grid" aria-hidden="true">
-        {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="skeleton skeleton--tile" />
-        ))}
-        <div className="skeleton skeleton--chart" />
-        <div className="skeleton skeleton--chart" />
-      </div>
-    </section>
   );
 }
 
@@ -165,7 +90,7 @@ export function ErrorState({ error, onRetry, onEditChannel, onEditDates }: Error
       <p className="status-panel__body">{copy.body}</p>
       {error.code === 'QUOTA_EXHAUSTED' && error.retryAt && (
         <p className="status-panel__meta">
-          Quota resets at midnight Pacific time ({formatRetry(error.retryAt)}).
+          Quota resets at midnight Pacific time ({formatResetTime(error.retryAt)}).
         </p>
       )}
       <p className="status-panel__detail">
@@ -181,8 +106,3 @@ export function ErrorState({ error, onRetry, onEditChannel, onEditDates }: Error
   );
 }
 
-function formatRetry(iso: string): string {
-  return new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(
-    new Date(iso),
-  );
-}

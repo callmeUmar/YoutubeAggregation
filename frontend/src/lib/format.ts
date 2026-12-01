@@ -40,3 +40,10 @@ export function formatRelativeDelta(from: number, to: number): string | null {
   return `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`;
 }
 
+
+/** When the YouTube quota resets, in the viewer's time zone: "Tue 12:00 AM PST". */
+export function formatResetTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(
+    new Date(iso),
+  );
+}

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import type { AnalysisService } from './api/service';
 import { App } from './App';
-import { CHANNEL_INPUT_ID } from './dashboard/AnalysisForm';
+import { CHANNEL_INPUT_ID } from './flow/stepIds';
 import { useHashRoute } from './hooks/useHashRoute';
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion';
 import { Landing } from './landing/Landing';

@@ -19,7 +19,8 @@ export function PeriodTag({ period }: { period: PeriodId }) {
 export function DemoChip() {
   return (
     <span className="chip">
-      Demo<span className="chip__more"> data</span>
+      {/* A no-break space: .chip is a flex container, which drops a plain leading space. */}
+      Demo<span className="chip__more">{'\u00a0'}data</span>
     </span>
   );
 }
