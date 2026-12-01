@@ -1,14 +1,21 @@
 """One analysis job: fetch -> label -> keywords -> aggregate, with progress.
 
-| Progress | Step                                           |
-|----------|------------------------------------------------|
-| 2        | Listing videos                                 |
-| 5-50     | Fetching comments (n of N videos)              |
-| 50       | Loading the sentiment model (only if needed)   |
-| 50-90    | Analyzing sentiment (n of N new comments)      |
-| 92       | Finding keywords                               |
-| 96       | Saving results                                 |
-| 100      | Done                                           |
+| Progress | Phase    | Step                                         |
+|----------|----------|----------------------------------------------|
+| 2        | videos   | Listing videos                               |
+| 5-50     | comments | Fetching comments (n of N videos)            |
+| 50       | mood     | Loading the sentiment model (only if needed) |
+| 50-90    | mood     | Analyzing sentiment (n of N new comments)    |
+| 92       | keywords | Finding keywords                             |
+| 96       | keywords | Saving results                               |
+| 100      | keywords | Done                                         |
+
+Live counts for the analyzing screen (the job's `progress` object):
+- comments phase: `videos_done` of `videos_total`, and `comments_found` so far
+  (updated per page of comments, so a long video doesn't look stuck);
+- mood phase: `comments_labeled` of `comments_to_label`, which counts only the
+  comments that need the model (already-labeled ones are skipped).
+`Progress` writes them at most every 2 seconds, or at once on a new phase.
 
 Failure rules:
 - No comments at all, and the quota ran out: `quota_exhausted`. A channel
@@ -23,10 +30,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.analysis.keywords import extract_keywords
@@ -37,7 +44,7 @@ from backend.db.models import Analysis, AnalysisComment, AnalysisStatus, Channel
 from backend.db.types import utcnow
 from backend.jobs.aggregate import CommentFacts, PeriodData, VideoFacts, build_result
 from backend.jobs.runner import JobCancelled, JobRunner
-from backend.youtube.collector import CollectionReport, collect
+from backend.youtube.collector import CollectionReport, sync_and_select, sync_comments
 from backend.youtube.errors import YouTubeError
 
 if TYPE_CHECKING:
@@ -46,6 +53,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 INSERT_CHUNK = 2000
+PROGRESS_INTERVAL = 2.0  # seconds between progress writes within a phase
 RESTART_MESSAGE = "The server restarted while this analysis was running. Run it again."
 YOUTUBE_JOB_ERRORS = {
     "channel_not_found": ErrorCode.channel_not_found,
@@ -54,11 +62,19 @@ YOUTUBE_JOB_ERRORS = {
 }
 
 
-def analysis_key(channel_id: str, period_a: DateRange, period_b: DateRange, group_by: str) -> str:
-    """Deterministic: the same channel, periods and grouping always share one analysis."""
+def analysis_key(
+    channel_id: str, period_a: DateRange, period_b: DateRange, group_by: str, excluded: Sequence[str] = ()
+) -> str:
+    """Deterministic: the same channel, periods, grouping and video selection share one analysis.
+
+    Excluded videos are appended (sorted) only when there are some, so keys of
+    analyses without exclusions are unchanged.
+    """
     dates = (period_a.start, period_a.end, period_b.start, period_b.end)
-    raw = "|".join([channel_id, *(d.isoformat() for d in dates), group_by])
-    return hashlib.sha256(raw.encode()).hexdigest()
+    parts = [channel_id, *(d.isoformat() for d in dates), group_by]
+    if excluded:
+        parts.append(",".join(sorted(set(excluded))))
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 
 class AnalysisFailed(Exception):
@@ -69,39 +85,59 @@ class AnalysisFailed(Exception):
 
 
 class Progress:
-    """Writes status/progress/step from short sessions of its own, at most every `interval` s.
+    """The job's live progress, written to its row from short sessions of its own.
 
-    Every update also checks for shutdown, so a job stops within one batch.
+    Each call merges its values into the current state, and a write sends the
+    whole state. A new phase (or `force`) is written at once. Otherwise writes
+    are at most `interval` seconds apart: one small UPDATE per batch or page at
+    most, never one per comment. Every call also checks for shutdown, so a job
+    stops within one batch.
     """
 
-    def __init__(self, session_factory: sessionmaker[Session], key: str, runner: JobRunner, interval: float = 0.5):
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session],
+        key: str,
+        runner: JobRunner,
+        interval: float = PROGRESS_INTERVAL,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._factory = session_factory
         self._key = key
         self._runner = runner
         self._interval = interval
-        self._last: tuple[int, str] | None = None
-        self._written_at = 0.0
+        self._clock = clock
+        self._state: dict[str, object] = {}
+        self._written: dict[str, object] = {}
+        self._written_at: float | None = None
 
-    def __call__(self, progress: int, step: str, *, force: bool = False) -> None:
+    @property
+    def phase(self) -> object:
+        return self._state.get("phase")
+
+    def due(self) -> bool:
+        """Whether a write now keeps to the interval; lets a caller skip computing a costly value."""
+        return self._written_at is None or self._clock() - self._written_at >= self._interval
+
+    def __call__(self, *, force: bool = False, **values: object) -> None:
         self._runner.check()
-        if (progress, step) == self._last:
-            return
-        now = time.monotonic()
-        if not force and now - self._written_at < self._interval:
+        new_phase = "phase" in values and values["phase"] != self.phase
+        self._state.update(values)
+        if self._state == self._written or not (force or new_phase or self.due()):
             return
         with self._factory() as session:
             session.execute(
                 update(Analysis)
                 .where(Analysis.key == self._key)
-                .values(status=AnalysisStatus.running, progress=progress, step=step, updated_at=utcnow())
+                .values(status=AnalysisStatus.running, updated_at=utcnow(), **self._state)
             )
             session.commit()
-        self._last, self._written_at = (progress, step), now
+        self._written, self._written_at = dict(self._state), self._clock()
 
 
 def run_analysis(key: str, services: Services) -> None:
     """Entry point for the job runner. Never raises: failures are stored on the row."""
-    progress = Progress(services.session_factory, key, services.runner)
+    progress = Progress(services.session_factory, key, services.runner, interval=services.progress_interval)
     try:
         with services.session_factory() as session:
             _run(session, key, services, progress)
@@ -129,41 +165,64 @@ def _run(session: Session, key: str, services: Services, progress: Progress) -> 
         "A": DateRange(start=analysis.period_a_from, end=analysis.period_a_to),
         "B": DateRange(start=analysis.period_b_from, end=analysis.period_b_to),
     }
-    progress(2, "Listing videos", force=True)
+    progress(progress=2, step="Listing videos", phase="videos")
+
+    api = services.youtube_api()
+    report = CollectionReport(channel_id=channel.id)
+    excluded = frozenset(analysis.excluded_video_ids or ())
+    periods_by_label = {label: r.to_period() for label, r in ranges.items()}
+    videos = sync_and_select(session, api, channel, periods_by_label, services.settings, report, excluded=excluded)
+    selected_ids = [v.id for v in videos]
 
     def on_collect(step: str, done: int, total: int) -> None:
-        if step == "fetching_comments" and total:
-            progress(5 + 45 * done // total, f"Fetching comments ({done} of {total} videos)")
+        if step != "fetching_comments" or not total:
+            return
+        values: dict[str, object] = {
+            "progress": 5 + 45 * done // total,
+            "step": f"Fetching comments ({done} of {total} videos)",
+            "phase": "comments",
+            "videos_done": done,
+            "videos_total": total,
+        }
+        if progress.phase != "comments" or progress.due():  # the COUNT only when it will be written
+            values["comments_found"] = _count_comments(session, selected_ids)
+        progress(**values)
 
-    report = collect(
-        session,
-        services.youtube_api(),
-        channel,
-        {label: r.to_period() for label, r in ranges.items()},
-        services.settings,
-        on_progress=on_collect,
-    )
+    sync_comments(session, api, videos, services.settings, utcnow(), report, on_collect)
     periods = _gather(session, report, ranges)
     _check_something_to_analyze(periods, report)
 
     all_comments = [c for data in periods.values() for c in data.comments]
+    total_comments = len(all_comments)
     texts = _texts(session, [c.id for c in all_comments])
     labels = stored_labels(session, list(texts), services.labeler.version)
     missing = [CommentText(i, texts[i]) for i in texts if i not in labels]
+    progress(
+        progress=50,
+        step="Reading the mood of each comment",
+        phase="mood",
+        comments_found=total_comments,
+        comments_labeled=0,
+        comments_to_label=len(missing),
+    )
     if missing:
         if services.labeler.warm_up is not None:
-            progress(50, "Loading the sentiment model", force=True)
+            progress(step="Loading the sentiment model", force=True)
             services.labeler.warm_up()
 
         def on_label(done: int, total: int) -> None:
-            progress(50 + 40 * done // max(total, 1), f"Analyzing sentiment ({done:,} of {total:,} new comments)")
+            progress(
+                progress=50 + 40 * done // max(total, 1),
+                step=f"Analyzing sentiment ({done:,} of {total:,} new comments)",
+                comments_labeled=done,
+            )
 
         labels.update(label_missing(session, missing, services.labeler, on_progress=on_label))
 
     for data in periods.values():
-        data.comments = [CommentFacts(c.id, c.video_id, labels[c.id].label) for c in data.comments]
+        data.comments = [CommentFacts(c.id, c.video_id, labels[c.id].label, c.like_count) for c in data.comments]
 
-    progress(92, "Finding keywords", force=True)
+    progress(progress=92, step="Finding keywords", phase="keywords")
     for data in periods.values():
         data.keywords = extract_keywords(
             [CommentText(c.id, texts[c.id]) for c in data.comments],
@@ -171,7 +230,7 @@ def _run(session: Session, key: str, services: Services, progress: Progress) -> 
             top_n=services.keywords_per_period,
         )
 
-    progress(96, "Saving results", force=True)
+    progress(progress=96, step="Saving results", force=True)
     result = build_result(
         key,
         channel_info(channel.id, channel.handle, channel.title),
@@ -179,7 +238,7 @@ def _run(session: Session, key: str, services: Services, progress: Progress) -> 
         periods,  # type: ignore[arg-type]
         quota_limited=report.quota_exhausted,
     )
-    _save(session, key, periods, result.model_dump(mode="json", by_alias=True))
+    _save(session, key, periods, result.model_dump(mode="json", by_alias=True), total_comments)
 
 
 def _gather(session: Session, report: CollectionReport, ranges: dict[str, DateRange]) -> dict[str, PeriodData]:
@@ -193,8 +252,10 @@ def _gather(session: Session, report: CollectionReport, ranges: dict[str, DateRa
             for v in (videos[i] for i in selected.video_ids)
         ]
         analyzed = [v.id for v in facts if not v.skipped]
-        rows = session.execute(select(Comment.id, Comment.video_id).where(Comment.video_id.in_(analyzed))).all()
-        comments = [CommentFacts(cid, vid, "neutral") for cid, vid in rows]  # labels filled in later
+        rows = session.execute(
+            select(Comment.id, Comment.video_id, Comment.like_count).where(Comment.video_id.in_(analyzed))
+        ).all()
+        comments = [CommentFacts(cid, vid, "neutral", likes) for cid, vid, likes in rows]  # labels filled in later
         periods[label] = PeriodData(date_range, facts, comments, video_cap_hit=selected.cap_hit)
     return periods
 
@@ -214,6 +275,11 @@ def _check_something_to_analyze(periods: dict[str, PeriodData], report: Collecti
     )
 
 
+def _count_comments(session: Session, video_ids: Sequence[str]) -> int:
+    """Comments stored so far for the selected videos (the live count while fetching)."""
+    return session.scalar(select(func.count()).select_from(Comment).where(Comment.video_id.in_(video_ids))) or 0
+
+
 def _texts(session: Session, comment_ids: Sequence[str]) -> dict[str, str]:
     texts: dict[str, str] = {}
     for start in range(0, len(comment_ids), 500):
@@ -222,7 +288,9 @@ def _texts(session: Session, comment_ids: Sequence[str]) -> dict[str, str]:
     return {i: texts[i] for i in comment_ids}  # keep a stable order
 
 
-def _save(session: Session, key: str, periods: dict[str, PeriodData], result_json: dict[str, object]) -> None:
+def _save(
+    session: Session, key: str, periods: dict[str, PeriodData], result_json: dict[str, object], comments_found: int
+) -> None:
     session.execute(delete(AnalysisComment).where(AnalysisComment.analysis_key == key))
     rows = [
         {"analysis_key": key, "comment_id": c.id, "period": label, "sentiment": c.sentiment}
@@ -238,6 +306,8 @@ def _save(session: Session, key: str, periods: dict[str, PeriodData], result_jso
             status=AnalysisStatus.done,
             progress=100,
             step="Done",
+            phase="keywords",
+            comments_found=comments_found,
             error_code=None,
             error_message=None,
             result_json=result_json,

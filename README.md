@@ -1,23 +1,53 @@
-# YouTube Channel Comment Analyzer — Backend
+# Aggregator: comment insights for YouTube channels
 
-A creator enters a YouTube channel and two date ranges. The dashboard then shows
-how comment sentiment and top keywords changed between the two ranges. No
-generative AI is used: every number is a count of labeled comments, and every
-number links to the real comments behind it.
+Enter a YouTube channel and two date periods. Aggregator reads the comments on
+the videos released in each period through the official YouTube Data API. It
+labels each comment's mood with a sentiment model and shows what changed:
 
-This repo holds the backend (FastAPI + SQLAlchemy), the comment analysis
-(`backend/analysis/`: a sentiment model and keywords) and the React dashboard
-(`frontend/`, which talks to the backend over HTTP).
+- how many comments loved the videos or weren't a fan
+- likes per comment
+- mood week by week
+- the most notable changes
+- the words people mention most
 
-> Status: **prototype**. Collection, analysis and the `/analyses` endpoints
-> work end to end. Rate limiting of the API itself is not implemented yet.
+No generative AI is involved: every figure is a count of labeled comments, and
+every number opens the real comments behind it.
+
+![The Aggregator dashboard: a headline, four figure tiles, mood week by week, overall mood per period and notable changes](docs/screenshots/dashboard.png)
+
+<sub>The dashboard with demo data, generated in the browser. No YouTube data is shown.</sub>
+
+> Status: **prototype**. Everything works end to end against the live API,
+> but the API itself has no rate limiting or authentication yet. Run it
+> locally, not on the open internet.
+
+## How it works
+
+1. **Channel.** Enter an `@handle`, a channel URL or a `UC…` channel ID.
+2. **Two periods.** Pick the periods to compare, for example last summer and the months since.
+3. **Videos.** See the newest 50 videos in each period, and untick any you want to leave out.
+4. **Analysis.** The backend fetches the comments, labels their mood and finds the keywords, with live progress.
+5. **Results.** The page shows:
+   - a one-line headline
+   - figure tiles
+   - the mood trend
+   - overall mood per period
+   - notable changes, with a real quote
+   - keywords coloured by mood
+
+   Click any number to read the comments it counts.
+
+The repository has three parts:
+- `backend/`: FastAPI and SQLAlchemy.
+- `backend/analysis/`: the sentiment model and keywords.
+- `frontend/`: the React dashboard, which talks to the backend over HTTP (see [`frontend/README.md`](frontend/README.md)).
 
 ## Quick start (Docker)
 
-You need Docker with Compose v2 and a YouTube Data API v3 key.
+You need Docker with Compose v2, and a YouTube Data API v3 key (see [Getting an API key](#getting-an-api-key) below).
 
 ```bash
-git clone <repo-url> && cd <repo>
+git clone https://github.com/callmeUmar/YoutubeAggregation.git && cd YoutubeAggregation
 cp .env.example .env          # then put your key in YOUTUBE_API_KEY=
 docker compose up --build
 curl http://localhost:8000/health
@@ -27,23 +57,89 @@ curl http://localhost:8000/health
 - Dashboard: http://localhost:5173
 - API docs: http://localhost:8000/docs
 
-The first analysis downloads the sentiment model, about 500 MB, and shows
+**The sentiment model.** The first analysis downloads it, about 500 MB, and shows
 "Loading the sentiment model" while it does. Later starts reuse the copy in
-the `hf-cache` volume.
+the `hf-cache` volume. The backend image installs CPU-only PyTorch, so no GPU
+is needed. Labeling ran at about 16 comments per second in Docker on an arm64 laptop, so
+an analysis of 20,000 new comments takes around 20 minutes. Comments already
+labeled are never labeled again.
 
-The SQLite database lives in the `backend-data` volume. Both volumes survive
-restarts. `docker compose down -v` deletes them.
+**The database.** SQLite lives in the `backend-data` volume. Both volumes survive
+restarts and rebuilds, and `docker compose down -v` deletes them. Back the
+database up before upgrading, because new migrations run on startup:
 
-The backend image installs CPU-only PyTorch, so no GPU is needed. The
-dashboard image bakes in `VITE_API_BASE_URL=http://localhost:8000`, the
-address the browser uses to reach the API.
+```bash
+docker compose stop
+mkdir -p "$HOME/aggregator-backup"
+docker run --rm -v youtubeaggregation_backend-data:/data:ro -v "$HOME/aggregator-backup":/backup \
+  alpine cp -a /data/. /backup/
+```
+
+The volume name is the project folder's name, lowercased, followed by
+`_backend-data`, so `youtubeaggregation_backend-data` after the clone above.
+`docker volume ls` shows the exact name.
+
+**The dashboard image.** It bakes in `VITE_API_BASE_URL=http://localhost:8000`,
+the address the browser uses to reach the API.
+
+## Setting up `.env`
+
+Copy `.env.example` to `.env`. Two settings matter for most setups:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `YOUTUBE_API_KEY` | *(empty)* | Your YouTube Data API v3 key. Without it, only channels and comments already stored can be analyzed. |
+| `LOG_LEVEL` | `INFO` | The backend's log level: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`. At `INFO`, every YouTube API call prints one line with the day's running total. `WARNING` hides those lines. |
+
+`.env` is git-ignored. **Never commit it.** Every other setting is listed under
+[Configuration](#configuration).
+
+To watch API calls as they happen:
+
+```bash
+docker compose logs -f backend | grep "youtube call"
+# INFO:     backend.youtube.quota: youtube call playlistItems.list units=1 day_total=514
+```
 
 ### Getting an API key
 
 1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Open **APIs & Services → Library**, search for **YouTube Data API v3**, and click **Enable**.
 3. Open **APIs & Services → Credentials**, then **Create credentials → API key**.
-4. Paste the key into `.env`. **Never commit `.env`.** It is git-ignored.
+4. Paste the key into `.env`.
+
+## Quota limits
+
+By default, Google gives a YouTube Data API key **10,000 units per day**. The
+day resets at midnight Pacific time (`America/Los_Angeles`). Every call the app
+makes costs 1 unit, because it only uses `list` calls and never search, which
+costs 100.
+
+| What | Cost |
+|---|---|
+| Looking up a new channel | 1 unit; 0 for a channel, handle or URL resolved before |
+| Listing a channel's videos | About 2 units per 50 uploads scanned, back to the earliest period start |
+| Fetching comments | 1 unit per 100 comment threads, plus 1 per 100 replies for each thread with more than 5 replies |
+| Repeating any of these within 24 hours | 0: stored data is reused (`CHANNEL_REFRESH_HOURS`) |
+| Re-opening a finished analysis within 24 hours | 0 (`ANALYSIS_TTL_HOURS`) |
+
+For a real example, one analysis of 58 videos with 22,569 comments used about
+500 units. Running it again later cost 0.
+
+**Limits the app enforces:**
+- **Soft limit.** At `QUOTA_SOFT_LIMIT` (default **8,000**) units in a day, the
+  backend stops calling YouTube, which leaves headroom on the key.
+- **Analyses still finish** from the data already stored, marked "Partial data".
+- **Nothing stored.** If there is no stored data for the channel and periods,
+  the request fails with `QUOTA_EXHAUSTED`. The dashboard then shows when the
+  quota resets.
+- **Caps per request.** At most 50 videos per period
+  (`MAX_VIDEOS_PER_PERIOD`) and 2,000 comment threads per video
+  (`MAX_THREADS_PER_VIDEO`). The result reports every cap that was hit.
+
+**Checking usage.** `GET /health` returns today's usage as `quotaUsedToday`.
+The table `quota_usage` keeps one row per quota day. Units are recorded
+*before* each call, so failed calls are counted too.
 
 ## Local development (no Docker)
 
@@ -58,11 +154,28 @@ cp .env.example .env
 uvicorn backend.api.main:create_app --factory --reload
 ```
 
+The dashboard, in a second terminal (Node 20.19 or newer). Without `VITE_API_BASE_URL` it
+runs on demo data in the browser; with it, it uses the backend:
+
+```bash
+cd frontend
+npm ci
+echo 'VITE_API_BASE_URL=http://localhost:8000' > .env.local   # leave out for demo data
+npm run dev                                                   # http://localhost:5173
+```
+
+[`frontend/README.md`](frontend/README.md) covers the frontend's tests,
+structure and design.
+
 ## Tests
 
 ```bash
 pytest
+ruff check backend
 ```
+
+CI (`.github/workflows/ci.yml`) runs the same two commands on Python 3.12, and
+`npm run check` for the frontend, on every pull request and every push to `main`.
 
 Tests use throwaway SQLite databases. They **never** call the live YouTube API:
 outbound network access is blocked in `tests/conftest.py`. A fake client
@@ -88,6 +201,7 @@ All settings are environment variables, read from `.env` (see `.env.example`).
 | `MAX_THREADS_PER_VIDEO` | `2000`                                     | Comment threads fetched per video per request                      |
 | `ANALYSIS_TTL_HOURS` | `24`                                          | A finished analysis is reused for this long; after that, the same request runs it again |
 | `SENTIMENT_BATCH_SIZE` | `32`                                        | Comments per batch through the sentiment model (CPU)               |
+| `LOG_LEVEL`        | `INFO`                                          | Backend log level; `INFO` prints one line per YouTube API call     |
 
 ## Repository layout
 
@@ -102,6 +216,8 @@ backend/
 eval/             Hand-label sample export and model-vs-VADER evaluation scripts
 fixtures/         Saved YouTube API responses and contract example payloads used by tests
 tests/
+frontend/         React dashboard (Vite, TypeScript); see frontend/README.md
+docs/screenshots/ README images
 Dockerfile, docker-compose.yml
 ```
 
@@ -112,11 +228,15 @@ The full frontend contract (`/analyses`, evidence, error codes) is in
 and the error envelope are in `backend/api/schemas.py` and
 `backend/api/errors.py`.
 
+- `GET /videos` lists the videos an analysis of two periods would use (the
+  newest 50 per period), so they can be ticked or unticked first.
 - `POST /analyses` resolves the channel, then returns `202` and starts a
-  background job. It returns `200` if the same analysis is running or
+  background job. Unticked videos go in `excludedVideoIds`. It returns `200` if the same analysis is running or
   finished within `ANALYSIS_TTL_HOURS`.
-- `GET /analyses/{key}` reports `status`, `progress` and `step`, then the
-  result.
+- `GET /analyses/{key}` reports `status`, `step` and a live `progress` object
+  (phase, videos done of total, comments found, comments labeled of those that
+  need the model, `updatedAt`), then the result. The job writes progress at
+  most every ~2 seconds, and at once on a new phase.
 - `GET /analyses/{key}/comments` lists the comments behind any number on the
   dashboard.
 
@@ -184,7 +304,8 @@ re-pages it fully and skips threads already stored, so no gap is left.
 
 ### Trying it against the live API
 
-This command spends real quota (about 10–200 units, depending on the channel):
+This command spends real quota: from a few units to several hundred, depending
+on how many comments the videos have (about 1 unit per 100 comment threads):
 
 ```bash
 python -m backend.youtube @somechannel 2026-01-01:2026-01-31 2026-02-01:2026-02-28
@@ -268,7 +389,7 @@ _Not run yet: it needs hand labels from step 2._
 | `videos`      | `id`            | `channel_id`, **`published_at`**, `comment_count`, `skip_reason` (e.g. comments disabled), `comments_fetched_at`, `comments_capped` (thread cap hit, so stored comments are partial) |
 | `comments`    | `id`            | `video_id`, `parent_id` (NULL = top-level, set = reply), `text`, `author_name` (YouTube display name; NULL for comments stored before it existed), `like_count`, **`published_at`** |
 | `comment_labels` | `comment_id`, `model_version` | Sentiment `label` + `confidence` per comment and model version; reused across analyses |
-| `analyses`    | `key`           | Deterministic hash of channel + both periods; the periods themselves, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100, `step`, `error_code`, `error_message`, `result_json`, `updated_at` |
+| `analyses`    | `key`           | Deterministic hash of channel + both periods (+ excluded videos); the periods themselves, `excluded_video_ids`, `status` (`queued`/`running`/`done`/`error`), `progress` 0–100 (internal), `step`, live progress (`phase`, `videos_done`, `videos_total`, `comments_found`, `comments_labeled`, `comments_to_label`), `error_code`, `error_message`, `result_json`, `updated_at` |
 | `quota_usage` | `day`           | Units spent per Pacific-time quota day |
 
 The comment date and the video publish date are both stored, so grouping can

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AnalysisError } from '../api/errors';
-import { type AnalysisRequest, PERIOD_IDS, SENTIMENTS } from '../api/types';
+import { type AnalysisRequest, type AnalysisUpdate, PERIOD_IDS, SENTIMENTS } from '../api/types';
 import { createMockAnalysisService, nextPacificMidnight } from './mockAnalysisService';
 
 const NOW = new Date('2026-11-11T18:00:00Z');
@@ -134,10 +134,121 @@ describe('mock analysis service', () => {
     });
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    expect(steps[0]).toBe('Queued');
+    expect(steps[0]).toBe('Listing videos'); // the first phase; the hook itself shows the queued state
   });
 
   it('rejects comment requests for unknown analyses', async () => {
     await expect(makeService().getComments('missing', {})).rejects.toBeInstanceOf(AnalysisError);
+  });
+});
+
+describe('mock: videos, exclusions, likes and phases (same additions as the backend)', () => {
+  const videoRequest = { channel: request.channel, periodA: request.periodA, periodB: request.periodB };
+
+  it('lists the videos the analysis uses: period A first, oldest first, no thumbnails', async () => {
+    const service = makeService();
+    const videos = await service.listVideos(videoRequest);
+    const result = await service.runAnalysis(request);
+
+    expect(videos.length).toBeGreaterThan(0);
+    expect(videos.every((v) => v.thumbnailUrl === null)).toBe(true);
+    const periods = videos.map((v) => v.period);
+    expect(periods).toEqual([...periods].sort());
+    for (const period of PERIOD_IDS) {
+      const inPeriod = videos.filter((v) => v.period === period);
+      expect(inPeriod.map((v) => v.publishedAt)).toEqual(inPeriod.map((v) => v.publishedAt).sort());
+      const summary = result.periods[period];
+      expect(inPeriod).toHaveLength(summary.videoCount + summary.videosSkipped);
+    }
+  });
+
+  it('leaves excluded videos out, under a key of their own', async () => {
+    const service = makeService();
+    const videos = await service.listVideos(videoRequest);
+    const full = await service.runAnalysis(request);
+    const dropped = videos.filter((v) => v.period === 'B').slice(0, 2).map((v) => v.id);
+
+    const narrowed = await service.runAnalysis({ ...request, excludedVideoIds: dropped });
+
+    expect(narrowed.key).not.toBe(full.key);
+    const total = (r: typeof full) => r.periods.B.videoCount + r.periods.B.videosSkipped;
+    expect(total(narrowed)).toBe(total(full) - 2);
+    const page = await service.getComments(narrowed.key, { period: 'B', limit: 100 });
+    expect(page.items.every((c) => !dropped.includes(c.video.id))).toBe(true);
+    const sameSelection = await service.runAnalysis({ ...request, excludedVideoIds: [...dropped].reverse() });
+    expect(sameSelection.key).toBe(narrowed.key);
+  });
+
+  it('sums comment likes per period', async () => {
+    const service = makeService();
+    const result = await service.runAnalysis(request);
+    for (const period of PERIOD_IDS) {
+      let likes = 0;
+      let cursor: string | null = null;
+      do {
+        const page = await service.getComments(result.key, { period, cursor, limit: 100 });
+        likes += page.items.reduce((sum, c) => sum + c.likeCount, 0);
+        cursor = page.nextCursor;
+      } while (cursor);
+      expect(result.periods[period].likeCount).toBe(likes);
+    }
+  });
+
+  it('reports every phase in order, each count null until its phase and then only rising', async () => {
+    const updates: AnalysisUpdate[] = [];
+    const result = await makeService().runAnalysis(request, { onProgress: (u) => updates.push(u) });
+    const found = result.periods.A.commentCount + result.periods.B.commentCount;
+    const live = updates.map((u) => u.progress!);
+
+    expect([...new Set(live.map((p) => p.phase))]).toEqual(['videos', 'comments', 'mood', 'keywords']);
+    expect(updates.at(-1)!.status).toBe('done');
+    for (const p of live.filter((p) => p.phase === 'videos')) expect(p.videosTotal ?? p.commentsFound).toBeNull();
+    for (const p of live.filter((p) => p.phase === 'comments')) expect(p.commentsToLabel).toBeNull();
+    const fields = ['videosDone', 'commentsFound', 'commentsLabeled'] as const;
+    for (const field of fields) {
+      const values = live.map((p) => p[field] ?? 0);
+      expect(values).toEqual([...values].sort((a, b) => a - b));
+    }
+    expect(live.at(-1)).toMatchObject({ commentsFound: found, commentsLabeled: found, commentsToLabel: found });
+  });
+
+  it('takes about 20 s on a first run, and repeats instantly like a cached backend run', async () => {
+    vi.useFakeTimers({ now: new Date('2026-11-11T12:00:00Z') });
+    try {
+      const service = createMockAnalysisService({ now: () => new Date('2026-11-11T12:00:00Z') });
+      const mood: string[] = [];
+      let done = false;
+      const first = service
+        .runAnalysis(request, {
+          onProgress: (u) => u.progress?.phase === 'mood' && mood.push(u.progress.updatedAt),
+        })
+        .then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_500);
+      await first;
+      // Labeling spans more than 30 s of "server" time, so the time-left estimate shows in the demo.
+      expect(Date.parse(mood.at(-1)!) - Date.parse(mood[0]!)).toBeGreaterThan(30_000);
+
+      const repeat: AnalysisUpdate[] = [];
+      const again = service.runAnalysis(request, { onProgress: (u) => repeat.push(u) });
+      await vi.advanceTimersByTimeAsync(300);
+      await again;
+      expect(repeat.map((u) => u.status)).toEqual(['done']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lists videos with the same demo errors, except comments being unavailable', async () => {
+    const service = makeService();
+    for (const [channel, code] of [
+      ['@demo-not-found', 'INVALID_CHANNEL'],
+      ['@demo-quota', 'QUOTA_EXHAUSTED'],
+      ['@demo-offline', 'NETWORK'],
+    ] as const) {
+      await expect(service.listVideos({ ...videoRequest, channel })).rejects.toMatchObject({ code });
+    }
+    await expect(service.listVideos({ ...videoRequest, channel: '@demo-no-comments' })).resolves.toBeInstanceOf(Array);
   });
 });

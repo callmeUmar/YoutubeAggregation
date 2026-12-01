@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from backend.api import schemas
 from backend.api.schemas import (
@@ -19,6 +19,8 @@ from backend.api.schemas import (
     ApiErrorCode,
     CommentPage,
     ErrorResponse,
+    VideoQuery,
+    VideoSummary,
     channel_info,
 )
 
@@ -110,18 +112,31 @@ def test_period_of_exactly_366_days_is_allowed() -> None:
     [
         ("analysis_job_done.json", AnalysisJob),
         ("comment_page.json", CommentPage),
+        ("videos.json", list[VideoSummary]),
         ("error_quota.json", ErrorResponse),
     ],
 )
-def test_example_payloads_round_trip_exactly(name: str, model: type[BaseModel]) -> None:
-    payload = _fixture(name)
-    assert _wire(model.model_validate(payload)) == payload
+def test_example_payloads_round_trip_exactly(name: str, model: Any) -> None:
+    payload: Any = json.loads((CONTRACT_FIXTURES / name).read_text())
+    adapter = TypeAdapter(model)
+    assert adapter.dump_python(adapter.validate_python(payload), mode="json", by_alias=True) == payload
 
 
 def test_timestamps_serialize_as_utc_with_z() -> None:
     job = AnalysisJob.model_validate(_fixture("analysis_job_done.json"))
     assert _wire(job)["result"]["generatedAt"] == "2026-11-11T18:00:00Z"
 
+
+# A running job's progress object at the start of the mood phase.
+PROGRESS: dict[str, Any] = {
+    "phase": "mood",
+    "videosDone": 12,
+    "videosTotal": 12,
+    "commentsFound": 5972,
+    "commentsLabeled": 0,
+    "commentsToLabel": 4100,
+    "updatedAt": "2026-11-11T18:00:00Z",
+}
 
 def _result() -> dict[str, Any]:
     result: dict[str, Any] = _fixture("analysis_job_done.json")["result"]
@@ -168,7 +183,7 @@ def test_period_label_must_match_its_key() -> None:
 def test_job_status_must_match_result_and_error(
     status: str, error: dict[str, str] | None, with_result: bool, message: str
 ) -> None:
-    job = {"key": "k", "status": status, "progress": 0, "step": None, "error": error}
+    job = {"key": "k", "status": status, "step": None, "progress": None, "error": error}
     job["result"] = _result() if with_result else None
     with pytest.raises(ValidationError, match=message):
         AnalysisJob.model_validate(job)
@@ -179,8 +194,8 @@ def test_failed_job_carries_the_error_envelope() -> None:
         {
             "key": "k",
             "status": "error",
-            "progress": 40,
             "step": "Fetching comments",
+            "progress": {**PROGRESS, "phase": "comments", "videosDone": 3, "videosTotal": 12, "commentsFound": 1200},
             "error": {"code": "COMMENTS_UNAVAILABLE", "message": "No videos were published in these periods."},
         }
     )
@@ -213,10 +228,54 @@ def _ts_const_list(file: str, name: str) -> list[str]:
     return re.findall(r"'([^']+)'", match.group(1))
 
 
-def test_frontend_sentiments_and_periods_match() -> None:
+def test_frontend_sentiments_periods_and_phases_match() -> None:
     assert _ts_const_list("types.ts", "SENTIMENTS") == list(get_args(schemas.Sentiment))
     assert _ts_const_list("types.ts", "PERIOD_IDS") == list(get_args(schemas.PeriodId))
+    assert _ts_const_list("types.ts", "PHASES") == list(get_args(schemas.Phase))
 
 
 def test_frontend_knows_every_wire_error_code() -> None:
     assert _ts_const_list("errors.ts", "API_ERROR_CODES") == [code.value for code in ApiErrorCode]
+
+
+# --------------------------------------------------------------------------- #
+# Step-4 additions: excludedVideoIds, GET /videos query, likeCount, phase
+# --------------------------------------------------------------------------- #
+
+
+def test_excluded_video_ids_are_sorted_and_deduplicated() -> None:
+    request = AnalysisRequest.model_validate(_request(excludedVideoIds=["v3", "v1", "v3", " v2 "]))
+    assert request.excluded_video_ids == ["v1", "v2", "v3"]
+    assert AnalysisRequest.model_validate(_request()).excluded_video_ids == []
+
+
+def test_too_many_excluded_videos_are_rejected() -> None:
+    with pytest.raises(ValidationError, match="at most 100"):
+        AnalysisRequest.model_validate(_request(excludedVideoIds=[f"v{i}" for i in range(101)]))
+
+
+def test_video_query_uses_the_same_period_rules() -> None:
+    query = VideoQuery.model_validate(
+        {"channel": "@x", "aStart": "2026-05-16", "aEnd": "2026-08-13", "bStart": "2026-08-14", "bEnd": "2026-11-11"}
+    )
+    assert query.period_a.days == 90 and query.period_b.start == date(2026, 8, 14)
+    with pytest.raises(ValidationError, match="periodA and periodB overlap"):
+        VideoQuery.model_validate(
+            {"channel": "@x", "aStart": "2026-05-16", "aEnd": "2026-09-01", "bStart": "2026-08-14", "bEnd": "2026-11-11"}
+        )
+
+
+def test_like_count_and_the_progress_object_are_required_on_the_wire() -> None:
+    result = _result()
+    del result["periods"]["A"]["likeCount"]
+    with pytest.raises(ValidationError, match="likeCount"):
+        AnalysisResult.model_validate(result)
+    running = {"key": "k", "status": "running", "step": None}
+    with pytest.raises(ValidationError, match="progress"):
+        AnalysisJob.model_validate(running)  # null is allowed (queued), missing is not
+    with pytest.raises(ValidationError, match="phase"):
+        AnalysisJob.model_validate({**running, "progress": {**PROGRESS, "phase": "bogus"}})
+    with pytest.raises(ValidationError, match="updatedAt"):
+        AnalysisJob.model_validate({**running, "progress": {k: v for k, v in PROGRESS.items() if k != "updatedAt"}})
+    with pytest.raises(ValidationError, match="commentsLabeled"):
+        AnalysisJob.model_validate({**running, "progress": {**PROGRESS, "commentsLabeled": -1}})

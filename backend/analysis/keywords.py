@@ -57,7 +57,7 @@ SKLEARN_ENGLISH_STOP_WORDS = frozenset(
     two un under until up upon us very via was we well were what whatever when whence whenever where whereafter
     whereas whereby wherein whereupon wherever whether which while whither who whoever whole whom whose why will
     with within without would yet you your yours yourself yourselves
-    """.split()
+    """.split()  # noqa: SIM905 (a word block is easier to check against the source than ~300 quoted strings)
 )
 
 # Filler that is everywhere in YouTube comments, plus contractions (our tokens
@@ -71,7 +71,7 @@ YOUTUBE_FILLER = frozenset(
     i'm i've i'd i'll you're you've you'd you'll he's she's it's we're we've we'll they're they've they'd
     that's there's what's who's let's here's don't doesn't didn't can't won't isn't aren't wasn't weren't
     couldn't shouldn't wouldn't haven't hasn't hadn't dont doesnt didnt wont isnt im ive youre thats
-    """.split()
+    """.split()  # noqa: SIM905 (a word block is easier to check against the source than ~300 quoted strings)
 )
 
 STOP_WORDS = SKLEARN_ENGLISH_STOP_WORDS | YOUTUBE_FILLER

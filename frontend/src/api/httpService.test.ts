@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AnalysisError, isAbortError } from './errors';
 import { createHttpAnalysisService } from './httpService';
 import { createAnalysisService } from './index';
-import type { AnalysisJob, AnalysisRequest, AnalysisResult } from './types';
+import type { AnalysisJob, AnalysisProgress, AnalysisRequest, AnalysisResult } from './types';
 
 const REQUEST: AnalysisRequest = {
   channel: '@creatorlab',
@@ -12,11 +12,22 @@ const REQUEST: AnalysisRequest = {
 };
 const RESULT = { key: 'k1', source: 'youtube' } as unknown as AnalysisResult;
 
+const live = (patch: Partial<AnalysisProgress>): AnalysisProgress => ({
+  phase: 'comments',
+  videosDone: null,
+  videosTotal: null,
+  commentsFound: null,
+  commentsLabeled: null,
+  commentsToLabel: null,
+  updatedAt: '2026-12-01T03:12:09Z',
+  ...patch,
+});
+
 const job = (patch: Partial<AnalysisJob>): AnalysisJob => ({
   key: 'k1',
   status: 'queued',
-  progress: 0,
   step: 'Queued',
+  progress: null,
   error: null,
   result: null,
   ...patch,
@@ -43,8 +54,8 @@ describe('runAnalysis', () => {
   it('posts the request, polls until done and reports progress', async () => {
     const { fetch, calls } = scripted(
       json(job({ status: 'queued' }), 202),
-      json(job({ status: 'running', progress: 40, step: 'Fetching comments (2 of 5 videos)' })),
-      json(job({ status: 'done', progress: 100, step: 'Done', result: RESULT })),
+      json(job({ status: 'running', step: 'Fetching comments (2 of 5 videos)', progress: live({ videosDone: 2 }) })),
+      json(job({ status: 'done', step: 'Done', progress: live({ phase: 'keywords' }), result: RESULT })),
     );
     const service = createHttpAnalysisService({ baseUrl: 'http://api.test/', pollIntervalMs: 0, fetch });
     const progress = vi.fn();
@@ -58,15 +69,15 @@ describe('runAnalysis', () => {
       ['GET', 'http://api.test/analyses/k1'],
     ]);
     expect(JSON.parse(String(calls[0]!.init?.body))).toEqual(REQUEST);
-    expect(progress.mock.calls.map(([p]) => [p.status, p.progress, p.step])).toEqual([
-      ['queued', 0, 'Queued'],
-      ['running', 40, 'Fetching comments (2 of 5 videos)'],
-      ['done', 100, 'Done'],
+    expect(progress.mock.calls.map(([u]) => [u.status, u.step, u.progress?.phase ?? null])).toEqual([
+      ['queued', 'Queued', null],
+      ['running', 'Fetching comments (2 of 5 videos)', 'comments'],
+      ['done', 'Done', 'keywords'],
     ]);
   });
 
   it('returns a cached result from the first response without polling', async () => {
-    const { fetch, calls } = scripted(json(job({ status: 'done', progress: 100, result: RESULT })));
+    const { fetch, calls } = scripted(json(job({ status: 'done', progress: live({ phase: 'keywords' }), result: RESULT })));
     const service = createHttpAnalysisService({ baseUrl: 'http://api.test', fetch });
     await expect(service.runAnalysis(REQUEST)).resolves.toEqual(RESULT);
     expect(calls).toHaveLength(1);
@@ -146,5 +157,45 @@ describe('createAnalysisService', () => {
     expect(createAnalysisService({ VITE_API_BASE_URL: 'http://localhost:8000' }).source).toBe('youtube');
     expect(createAnalysisService({ VITE_API_BASE_URL: '  ' }).source).toBe('demo');
     expect(createAnalysisService({}).source).toBe('demo');
+  });
+});
+
+describe('step-4 additions', () => {
+  it('lists videos with the periods as aStart/aEnd/bStart/bEnd', async () => {
+    const videos = [{ id: 'v1', title: 'T', publishedAt: '2026-06-07T16:00:00Z', thumbnailUrl: 'https://i.ytimg.com/vi/v1/mqdefault.jpg', period: 'A' }];
+    const { fetch, calls } = scripted(json(videos));
+    const service = createHttpAnalysisService({ baseUrl: 'http://api.test', fetch });
+
+    await expect(service.listVideos({ channel: '@creator lab', periodA: REQUEST.periodA, periodB: REQUEST.periodB })).resolves.toEqual(videos);
+    expect(calls[0]!.url).toBe(
+      'http://api.test/videos?channel=%40creator+lab&aStart=2026-05-16&aEnd=2026-08-13&bStart=2026-08-14&bEnd=2026-11-11',
+    );
+    expect(calls[0]!.init?.method).toBe('GET');
+  });
+
+  it('maps a video-list error like any other response', async () => {
+    const body = { error: { code: 'INVALID_CHANNEL', message: 'No YouTube channel matches.', retryAt: null } };
+    const service = createHttpAnalysisService({ baseUrl: 'http://api.test', fetch: scripted(json(body, 404)).fetch });
+    await expect(service.listVideos({ channel: '@x', periodA: REQUEST.periodA, periodB: REQUEST.periodB })).rejects.toMatchObject({
+      code: 'INVALID_CHANNEL',
+    });
+  });
+
+  it('sends excludedVideoIds and passes the live progress object through while polling', async () => {
+    const reading = live({ videosDone: 3, videosTotal: 12, commentsFound: 1200 });
+    const labeling = live({ phase: 'mood', videosDone: 12, videosTotal: 12, commentsFound: 6602, commentsLabeled: 900, commentsToLabel: 4100 });
+    const { fetch, calls } = scripted(
+      json(job({ status: 'queued' }), 202),
+      json(job({ status: 'running', progress: reading })),
+      json(job({ status: 'running', progress: labeling })),
+      json(job({ status: 'done', step: 'Done', progress: live({ phase: 'keywords', commentsFound: 6602 }), result: RESULT })),
+    );
+    const service = createHttpAnalysisService({ baseUrl: 'http://api.test', pollIntervalMs: 0, fetch });
+    const progress = vi.fn();
+
+    await service.runAnalysis({ ...REQUEST, excludedVideoIds: ['v2'] }, { onProgress: progress });
+
+    expect(JSON.parse(String(calls[0]!.init?.body)).excludedVideoIds).toEqual(['v2']);
+    expect(progress.mock.calls.map(([u]) => u.progress)).toEqual([null, reading, labeling, live({ phase: 'keywords', commentsFound: 6602 })]);
   });
 });

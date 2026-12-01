@@ -5,7 +5,7 @@ A period is a range of whole calendar days, both ends inclusive, in UTC:
 (but not including) 2026-02-01T00:00Z.
 """
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -24,11 +24,11 @@ class Period(BaseModel):
 
     @property
     def start_utc(self) -> datetime:
-        return datetime.combine(self.start, time.min, tzinfo=timezone.utc)
+        return datetime.combine(self.start, time.min, tzinfo=UTC)
 
     @property
     def end_utc_exclusive(self) -> datetime:
-        return datetime.combine(self.end + timedelta(days=1), time.min, tzinfo=timezone.utc)
+        return datetime.combine(self.end + timedelta(days=1), time.min, tzinfo=UTC)
 
     def contains(self, moment: datetime) -> bool:
         return self.start_utc <= moment < self.end_utc_exclusive

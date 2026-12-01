@@ -11,7 +11,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.errors import install_error_handlers
-from backend.api.routes import analyses, health
+from backend.api.log_setup import configure_logging
+from backend.api.routes import analyses, health, videos
 from backend.api.services import ServiceOverrides, build_services
 from backend.config import Settings, get_settings
 from backend.db.migrate import run_migrations
@@ -24,6 +25,7 @@ log = logging.getLogger(__name__)
 def create_app(settings: Settings | None = None, overrides: ServiceOverrides | None = None) -> FastAPI:
     """Build the app. Tests pass their own `Settings` and `ServiceOverrides` (fake API, fake labeler)."""
     settings = settings or get_settings()
+    configure_logging(settings.log_level)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -55,4 +57,5 @@ def create_app(settings: Settings | None = None, overrides: ServiceOverrides | N
     )
     app.include_router(health.router)
     app.include_router(analyses.router)
+    app.include_router(videos.router)
     return app

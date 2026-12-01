@@ -1,20 +1,26 @@
-# YouTube Channel Comment Analyzer: Frontend
+# Aggregator: Frontend
 
-React dashboard where a creator enters a YouTube channel, picks two date ranges,
-and compares comment sentiment (praise / neutral / criticism), trends, and top
-keywords. Every number links to the comments behind it.
+**Aggregator** (comment insights for YouTube channels): pick a channel and two
+periods, and see how viewers' mood ("Loved it", "Meh", "Not a fan") and talking
+points changed. Every number opens the real comments behind it.
+
+The look and flow follow the approved concept in
+[`design/aggregator-concept.html`](design/aggregator-concept.html): a landing
+with the intro animation (`/`), then the app (`/#app`) with four step cards,
+an analyzing checklist, the results and an evidence drawer.
 
 > **Two data sources.** With `VITE_API_BASE_URL` set, the app uses the real
 > backend (see "Connecting the real backend"). Without it, it uses DEMO DATA:
 > numbers and comments generated locally and deterministically, labeled as demo
 > data everywhere they appear, with nothing from the YouTube API.
 
-Stack: React 19, TypeScript, Vite, Recharts, plain CSS. Tests use Vitest and
-Testing Library. No state-management or UI-kit libraries.
+Stack: React 19, TypeScript, Vite, Recharts, plain CSS, Roboto self-hosted with
+`@fontsource/roboto`. Tests use Vitest and Testing Library. No router,
+state-management or UI-kit libraries (routing is the URL hash).
 
 ## Requirements
 
-- Node.js 20.19+ (developed on Node 24)
+- Node.js 20.19+ (developed on Node 24, the version in `.nvmrc` that CI and the Docker build use)
 - npm 10+
 
 ## Install
@@ -34,7 +40,8 @@ Port 5173 matches the backend's default `CORS_ORIGINS`.
 
 ### Demo channels
 
-Any valid handle produces a deterministic demo analysis. These reserved handles
+Any valid handle produces a deterministic demo analysis. A first analysis takes about 20 s, so the live progress can be
+checked without a backend; repeating the same request is instant, like the backend's cache. These reserved handles
 reproduce each error state (they also appear as chips under the form):
 
 | Channel | Shows |
@@ -67,23 +74,30 @@ npm run check        # all of the above + build
 
 Tests cover:
 
-- `src/lib/validation.test.ts`: channel input parsing (handles, IDs, URLs, bad input) and date-range rules.
-- `src/mock/mockAnalysisService.test.ts`: determinism; internal consistency (keyword counts equal evidence totals, trend buckets sum to period totals); pagination; error scenarios; abort.
-- `src/App.test.tsx`: form validation and focus management, demo result rendering, keyword/sentiment/trend evidence selection, sentiment filter, load more, and every error state.
+- `src/Root.test.tsx`: hash routing (landing, `#app`, reload, Back), the intro, the scroll cue's focus, reduced motion.
+- `src/App.test.tsx`: the step flow (collapse, Edit, validation, chips, Enter, video selection), live progress on a slow run and none on a cached one, results, the evidence drawer from every entry point, and every error state.
+- `src/flow/Analyzing.test.tsx`, `src/flow/liveProgress.test.ts`: the analyzing screen. They cover the step text, nothing in the first second, the
+  indeterminate-to-determinate bar with its ARIA values, the time-left rules, the stale message and the 15-second announcements.
+- `src/results/*.test.ts`: the headline rules and the "What notably changed" selection.
+- `src/styles/contrast.test.ts`: every text/fill colour pair in `tokens.css` meets WCAG AA in both themes.
+- `src/lib/*.test.ts`, `src/mock/*.test.ts`, `src/api/*.test.ts`: validation, the mood map, the demo data, the HTTP client and error mapping.
 
 ## Project structure
 
 ```
+design/           The approved concept (source of truth for look, copy and motion)
 src/
-  api/          Typed contract: domain types, AnalysisService interface, error model
-  mock/         Deterministic DEMO DATA generator + mock AnalysisService
-  hooks/        useAnalysis (run/abort lifecycle), useComments (paged evidence)
-  lib/          Pure helpers: dates, formatting, form validation
-  components/   Reusable UI: Card, SegmentedControl, badges, SentimentBar, icons
-  dashboard/    Feature UI: form, status views, summary, charts, keywords, evidence
-  styles/       Design tokens (light + dark) and base styles
-docs/
-  api-contract.md   Backend API contract (v1) and what is still open
+  Root.tsx        Hash routing: landing (no hash) or the app (#app)
+  landing/        Intro (melt, drips, colour flash), how it works, "Start analyzing"
+  flow/           Sticky bar, the four step cards, the analyzing checklist with live progress (liveProgress.ts: its rules)
+  results/        Headline, figures, mood charts, what changed, topics, evidence drawer
+  components/     Shared pieces: buttons, chips, panel, figure tile, mood pill/bar, brand mark
+  api/            Typed contract: types, AnalysisService, HTTP client, error mapping
+  mock/           Deterministic DEMO DATA service (same contract as the backend)
+  hooks/          useAnalysis, useComments, useVideoList, hash route, reduced motion
+  lib/            Dates, formatting, validation, the mood map (labels + colours)
+  styles/         Tokens from the concept (light-dark()), base rules
+  dev/            #design-system page (dev server only)
 ```
 
 ## Connecting the real backend
@@ -112,11 +126,13 @@ Components never import the mock directly, except the demo-channel shortcuts in
 
 ## Accessibility
 
-- Native form controls with labels. Errors are linked via `aria-describedby`, and the first invalid field receives focus on submit.
-- Every chart has a **View as table** alternative whose cells are buttons, so all evidence is reachable by keyboard.
-- Sentiment and period are never shown by color alone: every colored mark sits beside a text label.
-- Chart colors were checked for color-vision deficiency and contrast in light and dark modes. Text meets WCAG AA contrast.
-- Supports `prefers-color-scheme`, `prefers-reduced-motion`, and `forced-colors`.
+- Every input has a label; step errors are announced (`aria-live`), mark the field `aria-invalid` and move focus to it. Collapsed steps are `inert`.
+- The evidence drawer is a modal dialog: focus is trapped inside, Esc or the backdrop closes it, and focus returns to what opened it.
+- The trend chart has a **View as table** link whose rows open the same comments, so everything is reachable by keyboard.
+- Mood is never shown by colour alone: bars carry their percentages, pills and keys their labels.
+- Text contrast meets WCAG AA in light and dark (checked by `contrast.test.ts`); axe-core reports no violations on the landing, steps, results and drawer.
+- Tap targets are 44px (invisible hit areas where the design draws smaller buttons and chips), except keyword rows and mood-bar segments (34px, as designed).
+- `prefers-reduced-motion`: no melt, drips or flash on the landing, no animated bars or chart lines, no smooth scrolling. The colour flash never exceeds 3 flashes per second.
 
 ## Known limitations
 

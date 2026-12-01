@@ -1,0 +1,57 @@
+/* DEV ONLY page layout. */
+.ds {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 28px max(4vw, 16px) 60px;
+  display: grid;
+  gap: 14px;
+}
+.ds__title {
+  font-size: 32px;
+  font-weight: 900;
+}
+.ds__h {
+  margin-top: 18px;
+  font-size: 22px;
+  font-weight: 900;
+}
+.ds__brand {
+  margin: 0;
+  font-size: clamp(36px, 6vw, 52px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+.ds__how {
+  margin: 0;
+  font-size: clamp(30px, 4.2vw, 44px);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+.ds__step {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+.ds__row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ds__bars {
+  display: grid;
+  gap: 8px;
+  max-width: 420px;
+}
+.ds__figs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr));
+  gap: 12px;
+}
+.ds__card {
+  padding: 22px;
+}

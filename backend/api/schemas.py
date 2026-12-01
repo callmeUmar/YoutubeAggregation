@@ -28,12 +28,16 @@ PeriodId = Literal["A", "B"]
 GroupBy = Literal["videoPublishedAt"]
 DataSource = Literal["youtube", "demo"]
 TrendGranularity = Literal["week", "month"]
+# Which part of the job is running (or ran last): finding videos, reading their
+# comments, labeling the mood, finding keywords. None while queued.
+Phase = Literal["videos", "comments", "mood", "keywords"]
 
 NonNegative = Annotated[int, Field(ge=0)]
 
 # Request rules (the frontend enforces the same ones; see src/lib/validation.ts).
 EARLIEST_DATE = date(2005, 4, 23)  # YouTube launched; no channel has older videos
 MAX_PERIOD_DAYS = 366
+MAX_EXCLUDED_VIDEOS = 100  # two periods of at most MAX_VIDEOS_PER_PERIOD (50) each
 
 
 class ApiModel(BaseModel):
@@ -95,31 +99,82 @@ def _check_total(count: int, sentiment: SentimentCounts, what: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def check_periods(period_a: DateRange, period_b: DateRange) -> None:
+    """The request rules for a pair of periods (shared by POST /analyses and GET /videos)."""
+    # The viewer picks "today" in their own time zone, which can be one day
+    # ahead of UTC (up to UTC+14). Allow that day; reject anything later.
+    latest = utcnow().date() + timedelta(days=1)
+    for name, period in (("periodA", period_a), ("periodB", period_b)):
+        if period.start < EARLIEST_DATE:
+            raise ValueError(f"{name} starts before YouTube launched ({EARLIEST_DATE.isoformat()})")
+        if period.end > latest:
+            raise ValueError(f"{name} ends in the future")
+        if period.days > MAX_PERIOD_DAYS:
+            raise ValueError(f"{name} is longer than {MAX_PERIOD_DAYS} days")
+    if period_a.overlaps(period_b):
+        raise ValueError("periodA and periodB overlap")
+
+
+ChannelInput = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+VideoId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+
+
 class AnalysisRequest(ApiModel):
     """Body of `POST /analyses`."""
 
     # `UC…` ID, `@handle`, bare handle, or a youtube.com /channel/, /@ or /user/ URL.
     # Resolved (and rejected with INVALID_CHANNEL) by the route, not here.
-    channel: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    channel: ChannelInput
     period_a: DateRange
     period_b: DateRange
     group_by: GroupBy = "videoPublishedAt"
+    # Videos from GET /videos that the viewer unticked. Stored sorted and without
+    # duplicates; part of the analysis key, so each selection is cached separately.
+    excluded_video_ids: Annotated[list[VideoId], Field(max_length=MAX_EXCLUDED_VIDEOS)] = []
 
     @model_validator(mode="after")
-    def _check_periods(self) -> "AnalysisRequest":
-        # The viewer picks "today" in their own time zone, which can be one day
-        # ahead of UTC (up to UTC+14). Allow that day; reject anything later.
-        latest = utcnow().date() + timedelta(days=1)
-        for name, period in (("periodA", self.period_a), ("periodB", self.period_b)):
-            if period.start < EARLIEST_DATE:
-                raise ValueError(f"{name} starts before YouTube launched ({EARLIEST_DATE.isoformat()})")
-            if period.end > latest:
-                raise ValueError(f"{name} ends in the future")
-            if period.days > MAX_PERIOD_DAYS:
-                raise ValueError(f"{name} is longer than {MAX_PERIOD_DAYS} days")
-        if self.period_a.overlaps(self.period_b):
-            raise ValueError("periodA and periodB overlap")
+    def _check(self) -> "AnalysisRequest":
+        check_periods(self.period_a, self.period_b)
+        self.excluded_video_ids = sorted(set(self.excluded_video_ids))
         return self
+
+
+# --------------------------------------------------------------------------- #
+# GET /videos: the videos an analysis of these periods would use
+# --------------------------------------------------------------------------- #
+
+
+class VideoQuery(ApiModel):
+    """Query of `GET /videos`: a channel and two periods, like POST /analyses."""
+
+    channel: ChannelInput
+    a_start: date
+    a_end: date
+    b_start: date
+    b_end: date
+
+    @model_validator(mode="after")
+    def _check(self) -> "VideoQuery":
+        check_periods(self.period_a, self.period_b)
+        return self
+
+    @property
+    def period_a(self) -> DateRange:
+        return DateRange(start=self.a_start, end=self.a_end)
+
+    @property
+    def period_b(self) -> DateRange:
+        return DateRange(start=self.b_start, end=self.b_end)
+
+
+class VideoSummary(ApiModel):
+    """One video in a period: the newest MAX_VIDEOS_PER_PERIOD per period, as the analysis selects them."""
+
+    id: str
+    title: str
+    published_at: datetime
+    thumbnail_url: str  # https://i.ytimg.com/vi/{id}/mqdefault.jpg
+    period: PeriodId
 
 
 # --------------------------------------------------------------------------- #
@@ -140,6 +195,7 @@ class PeriodSummary(ApiModel):
     video_count: NonNegative  # videos whose comments were analyzed
     videos_skipped: NonNegative  # selected videos with no usable comments (e.g. comments disabled)
     comment_count: NonNegative  # == sentiment.total
+    like_count: NonNegative  # sum of likes on those comments (likes per comment = likeCount / commentCount)
     sentiment: SentimentCounts
     # Coverage: the UI must not imply full coverage when either is set.
     video_cap_hit: bool  # more videos than MAX_VIDEOS_PER_PERIOD; only the newest were used
@@ -238,13 +294,29 @@ class ErrorResponse(ApiModel):
     error: ApiErrorBody
 
 
+class AnalysisProgress(ApiModel):
+    """Live progress of a job: the phase running now (or reached last) and its counts so far.
+
+    Each count is None until the phase that sets it starts, then keeps its last value.
+    The job writes this at most every ~2 seconds (at once on a new phase), never per comment.
+    """
+
+    phase: Phase
+    videos_done: NonNegative | None  # comments phase: videos whose comments are read...
+    videos_total: NonNegative | None  # ...of the videos selected (known from the comments phase on)
+    comments_found: NonNegative | None  # comments collected so far (live while reading comments)
+    comments_labeled: NonNegative | None  # mood phase: comments labeled so far...
+    comments_to_label: NonNegative | None  # ...of those that need the model (already-labeled ones are skipped)
+    updated_at: datetime  # when the job last reported progress (UTC)
+
+
 class AnalysisJob(ApiModel):
     """Response of `POST /analyses` and `GET /analyses/{key}`."""
 
     key: str
     status: AnalysisStatus
-    progress: Annotated[int, Field(ge=0, le=100)]
     step: str | None  # human-readable, e.g. "Fetching comments (12 of 40 videos)"
+    progress: AnalysisProgress | None  # None while queued
     error: ApiErrorBody | None = None  # set iff status == "error"
     result: AnalysisResult | None = None  # set iff status == "done"
 
@@ -307,6 +379,10 @@ class CommentPage(ApiModel):
 
 def channel_url(channel_id: str, handle: str | None) -> str:
     return f"https://www.youtube.com/@{handle}" if handle else f"https://www.youtube.com/channel/{channel_id}"
+
+
+def thumbnail_url(video_id: str) -> str:
+    return f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg"
 
 
 def video_url(video_id: str) -> str:

@@ -1,8 +1,18 @@
 import { AnalysisError } from '../api/errors';
 import type { AnalysisService, RequestOptions, RunAnalysisOptions } from '../api/service';
-import type { AnalysisProgress, AnalysisRequest, AnalysisResult, CommentFilter, CommentPage } from '../api/types';
+import type {
+  AnalysisProgress,
+  AnalysisRequest,
+  AnalysisUpdate,
+  AnalysisResult,
+  CommentFilter,
+  CommentPage,
+  Phase,
+  VideoRequest,
+  VideoSummary,
+} from '../api/types';
 import { localToday } from '../lib/dates';
-import { analysisKey, generateDataset, mentionsTerm, type MockDataset } from './generateDataset';
+import { analysisKey, generateDataset, listDemoVideos, mentionsTerm, type MockDataset } from './generateDataset';
 
 /**
  * Reserved demo handles that reproduce each failure the UI must explain.
@@ -18,27 +28,36 @@ export const DEMO_ERROR_CHANNELS = {
 export const DEMO_SUCCESS_CHANNEL = '@creatorlab';
 
 export interface MockServiceOptions {
-  /** Total simulated duration of an analysis, spread across its steps. */
+  /** How long a first analysis takes (default about 20 s), spread across its phases. Repeats are instant. */
   latencyMs?: number;
   /** Injectable clock, for deterministic tests. */
   now?: () => Date;
 }
 
-const STEPS: readonly AnalysisProgress[] = [
-  { status: 'queued', progress: 0, step: 'Queued' },
-  { status: 'running', progress: 12, step: 'Resolving channel' },
-  { status: 'running', progress: 30, step: 'Listing videos in both periods' },
-  { status: 'running', progress: 55, step: 'Fetching comments' },
-  { status: 'running', progress: 78, step: 'Classifying sentiment' },
-  { status: 'running', progress: 92, step: 'Extracting keywords' },
+/** A first run's phases, as shares of `latencyMs`, with the backend's step text. */
+const PHASES: ReadonlyArray<{ phase: Phase; share: number; step: string }> = [
+  { phase: 'videos', share: 0.1, step: 'Listing videos' },
+  { phase: 'comments', share: 0.35, step: 'Fetching comments' },
+  { phase: 'mood', share: 0.45, step: 'Analyzing sentiment' },
+  { phase: 'keywords', share: 0.1, step: 'Finding keywords' },
 ];
+const DEFAULT_LATENCY_MS = 20_000;
+/** A repeated request (cached, like the backend's reuse) finishes in this long. */
+const CACHED_RUN_MS = 300;
+/** About how often a slow run reports progress. */
+const TICK_MS = 500;
+/**
+ * While labeling, `updatedAt` runs this much faster than real time, so the
+ * 20 s demo has the 30 s of data the time-left estimate needs ("about 3 min left").
+ */
+const LABEL_CLOCK_SPEEDUP = 30;
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 const CACHE_LIMIT = 6;
 
 export function createMockAnalysisService(options: MockServiceOptions = {}): AnalysisService {
-  const latencyMs = options.latencyMs ?? 1200;
+  const latencyMs = options.latencyMs ?? DEFAULT_LATENCY_MS;
   const now = options.now ?? (() => new Date());
   const cache = new Map<string, MockDataset>();
 
@@ -54,24 +73,53 @@ export function createMockAnalysisService(options: MockServiceOptions = {}): Ana
   return {
     source: 'demo',
 
-    async runAnalysis(request: AnalysisRequest, { signal, onProgress }: RunAnalysisOptions = {}): Promise<AnalysisResult> {
-      const stepDelay = latencyMs / STEPS.length;
-      for (const [index, step] of STEPS.entries()) {
-        onProgress?.(step);
-        await delay(stepDelay, signal);
-        if (index === 1) throwScenarioError(request.channel, now());
-      }
+    async listVideos(request: VideoRequest, { signal }: RequestOptions = {}): Promise<VideoSummary[]> {
+      await delay(Math.min(latencyMs / 4, 250), signal);
+      throwScenarioError(request.channel, now(), { videosOnly: true });
+      return listDemoVideos(request);
+    },
 
+    async runAnalysis(request: AnalysisRequest, { signal, onProgress }: RunAnalysisOptions = {}): Promise<AnalysisResult> {
       const key = analysisKey(request);
-      const dataset = cache.get(key) ?? generateDataset(request, localToday(now()), now().toISOString());
-      if (dataset.result.periods.A.commentCount + dataset.result.periods.B.commentCount === 0) {
-        throw new AnalysisError(
-          'COMMENTS_UNAVAILABLE',
-          'No comments were found on videos published in either period.',
-        );
+      const cached = cache.get(key);
+      const dataset = cached ?? generateDataset(request, localToday(now()), now().toISOString());
+      const { A, B } = dataset.result.periods;
+      const found = A.commentCount + B.commentCount;
+      const videos = A.videoCount + A.videosSkipped + B.videoCount + B.videosSkipped;
+      const final: Omit<AnalysisProgress, 'phase' | 'updatedAt'> = {
+        videosDone: videos,
+        videosTotal: videos,
+        commentsFound: found,
+        commentsLabeled: found,
+        commentsToLabel: found,
+      };
+      let clock = now().getTime(); // the "server" clock behind updatedAt
+      const report = (status: AnalysisUpdate['status'], step: string, progress: Omit<AnalysisProgress, 'updatedAt'>) =>
+        onProgress?.({ status, step, progress: { ...progress, updatedAt: new Date(clock).toISOString() } });
+
+      if (cached) {
+        await delay(Math.min(latencyMs, CACHED_RUN_MS), signal);
+      } else {
+        for (const { phase, share, step } of PHASES) {
+          const ms = latencyMs * share;
+          const ticks = Math.max(1, Math.round(ms / TICK_MS));
+          for (let tick = 0; tick <= ticks; tick += 1) {
+            report('running', step, { phase, ...counts(phase, tick / ticks, videos, found) });
+            if (tick === ticks) break;
+            await delay(ms / ticks, signal);
+            clock += (ms / ticks) * (phase === 'mood' ? LABEL_CLOCK_SPEEDUP : 1);
+          }
+          if (phase === 'videos') throwScenarioError(request.channel, now());
+          if (phase === 'comments' && found === 0) {
+            throw new AnalysisError(
+              'COMMENTS_UNAVAILABLE',
+              'No comments were found on videos published in either period.',
+            );
+          }
+        }
       }
       remember(key, dataset);
-      onProgress?.({ status: 'done', progress: 100, step: 'Done' });
+      report('done', 'Done', { phase: 'keywords', ...final });
       return dataset.result;
     },
 
@@ -105,8 +153,34 @@ export function createMockAnalysisService(options: MockServiceOptions = {}): Ana
   };
 }
 
-function throwScenarioError(channel: string, now: Date): void {
+/** A slow first run's counts at `share` (0–1) of `phase`; each count stays null until its phase. */
+function counts(phase: Phase, share: number, videos: number, found: number): Omit<AnalysisProgress, 'phase' | 'updatedAt'> {
+  const none = { videosDone: null, videosTotal: null, commentsFound: null, commentsLabeled: null, commentsToLabel: null };
+  switch (phase) {
+    case 'videos':
+      return none;
+    case 'comments':
+      return { ...none, videosDone: Math.floor(videos * share), videosTotal: videos, commentsFound: Math.floor(found * share) };
+    case 'mood':
+      return {
+        videosDone: videos,
+        videosTotal: videos,
+        commentsFound: found,
+        commentsLabeled: Math.floor(found * share),
+        commentsToLabel: found,
+      };
+    case 'keywords':
+      return { videosDone: videos, videosTotal: videos, commentsFound: found, commentsLabeled: found, commentsToLabel: found };
+  }
+}
+
+/**
+ * Reproduces a demo error. `videosOnly`: the failures listing videos can hit
+ * (comments being unavailable only shows up once an analysis runs).
+ */
+function throwScenarioError(channel: string, now: Date, { videosOnly = false } = {}): void {
   const code = DEMO_ERROR_CHANNELS[channel as keyof typeof DEMO_ERROR_CHANNELS];
+  if (videosOnly && code === 'COMMENTS_UNAVAILABLE') return;
   switch (code) {
     case undefined:
       return;

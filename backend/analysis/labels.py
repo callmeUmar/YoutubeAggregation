@@ -73,10 +73,8 @@ def label_missing(
         on_progress(0, len(missing))
     for start in range(0, len(missing), SAVE_CHUNK):
         chunk = missing[start : start + SAVE_CHUNK]
-        offset = start
-        labeled = labeler.label(
-            chunk, on_progress=(lambda done, _total: on_progress(offset + done, len(missing))) if on_progress else None
-        )
+        report = (lambda done, _total, offset=start: on_progress(offset + done, len(missing))) if on_progress else None
+        labeled = labeler.label(chunk, on_progress=report)
         if [item.id for item in labeled] != [c.id for c in chunk]:
             raise RuntimeError("labeler must return exactly one label per comment, in input order")
         now = utcnow()

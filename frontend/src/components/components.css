@@ -1,204 +1,290 @@
-/* Card */
+/*
+ * Shared pieces. Visual values are copied from design/aggregator-concept.html
+ * (.btn, .ghost, .chips button, .step, .panel, .fg, .pill, .tag, .kw .m, .bar .logo).
+ *
+ * One addition: the concept's ghost button (40px) and chips (36px) get an
+ * invisible ::after that extends their tap target to 44px. They look exactly
+ * as designed.
+ */
+
+/* Pill button. Filled with --redink so its 16px label passes contrast; the large
+   "Start analyzing" CTA (.btn--cta) keeps brand --red with a 19px label. */
+.btn {
+  background: var(--redink);
+  color: var(--on-redink);
+  border: 0;
+  border-radius: 999px;
+  padding: 13px 26px;
+  font-weight: 700;
+  min-height: 48px;
+  transition:
+    transform 0.15s,
+    filter 0.15s;
+}
+.btn--cta {
+  background: var(--red);
+  color: var(--on-red);
+  font-size: 19px;
+}
+.btn:hover {
+  filter: brightness(0.92);
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  filter: grayscale(0.4);
+  opacity: 0.6;
+  transform: none;
+}
+
+/* Ghost button: secondary actions. */
+.ghost {
+  position: relative;
+  background: var(--chip);
+  color: var(--ink);
+  border: 0;
+  border-radius: 999px;
+  padding: 9px 16px;
+  min-height: 40px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ghost::after {
+  content: '';
+  position: absolute;
+  inset: -2px 0;
+}
+.ghost:disabled {
+  opacity: 0.6;
+}
+
+/* Chip: small choices (presets, demo channels, mood filters). */
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  background: var(--chip);
+  color: var(--ink);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 14px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+button.chip:hover {
+  border-color: var(--line);
+}
+/* Selected: not drawn in the concept; dark-on-light like a video site's filter chips. */
+.chip[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+
+/* Card: the step card frame. */
 .card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  padding: var(--space-5) var(--space-6) var(--space-6);
-  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
 }
 
-@media (max-width: 640px) {
-  .card {
-    padding: var(--space-4);
-  }
+/* Panel: a titled results section. */
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 18px;
+  background: var(--card);
 }
-
-.card__header {
+.panel__head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  gap: 8px 16px;
+}
+.panel h3 {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.panel .sub {
+  color: var(--mute);
+  font-size: 14px;
+  margin: 0 0 14px;
 }
 
-.card__heading {
-  min-width: 0;
-  flex: 1 1 240px;
+/* Figure tile: one headline number. */
+.fg {
+  background: var(--chip);
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+.fg span {
+  color: var(--mute);
+  font-size: 14px;
+}
+.fg b {
+  display: block;
+  font-size: clamp(22px, 3vw, 30px);
+  font-weight: 900;
+  white-space: nowrap;
+}
+.fg em {
+  font-style: normal;
+  font-size: 14px;
+  font-weight: 500;
+}
+.fg em.flat {
+  color: var(--mute);
+}
+.up {
+  color: var(--good-text);
+}
+.down {
+  color: var(--bad-text);
 }
 
-.card__title {
+/* Mood pill: a comment's label. */
+.pill {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 1px 9px;
+  color: #fff; /* overridden per mood with --on-good / --on-meh / --on-bad (src/lib/mood.ts) */
+  font-weight: 700;
+  font-size: 12px;
+}
+
+/* Tag: period or other small label. */
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 1px 7px;
+  background: var(--chip);
+  color: var(--mute);
+}
+
+/* Mood bar: segments sized by count (keyword rows). */
+.moodbar {
+  display: flex;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.moodbar > i {
+  display: block;
+}
+
+/* Brand mark: red rounded square with the white rising line. */
+.logo {
+  width: 38px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--red);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+/* Sticky top bar (concept .bar). */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  font-size: 16px;
-  font-weight: 650;
+  gap: 10px;
+  padding: 10px max(5vw, 16px);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.bar b,
+.bar .bar__name {
+  font-weight: 900;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+  line-height: 1.55; /* the concept's <b> inherits the body's 1.55 */
+  margin: 0;
+  flex: none;
+}
+.bar .ghost {
+  margin-left: auto;
+}
+/* Phones: the added "Demo data" chip must not push the bar onto two lines. */
+@media (max-width: 420px) {
+  .chip__more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
 }
 
-.card__description {
-  margin-top: 2px;
-  color: var(--text-secondary);
-  font-size: 13.5px;
-}
-
-.card__actions {
+/* Mood key (legend under the mood bars). */
+.key {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  gap: 16px;
   flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--mute);
+  margin-top: 14px;
+}
+.key i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 6px;
+  vertical-align: -1px;
 }
 
-/* Segmented control */
-.segmented {
+/* Chip-style single choice (SegmentedControl), built on native radios. */
+.choice {
   border: 0;
   margin: 0;
   padding: 0;
-  min-width: 0;
+  min-inline-size: 0;
 }
-
-.segmented__legend {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: var(--space-2);
-  padding: 0;
-}
-
-.segmented__track {
-  display: inline-flex;
+.choice__options {
+  display: flex;
+  gap: 8px;
   flex-wrap: wrap;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
 }
-
-.segmented__option {
+.choice__option {
   position: relative;
-  display: inline-flex;
 }
-
-.segmented__option input {
+.choice__option input {
   position: absolute;
   opacity: 0;
   inset: 0;
   margin: 0;
   cursor: pointer;
 }
-
-.segmented__option span {
-  display: inline-flex;
-  align-items: center;
-  min-height: 30px;
-  padding: 0 var(--space-3);
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--text-secondary);
-  pointer-events: none;
+.choice__option input:checked + .chip {
+  background: var(--ink);
+  color: var(--bg);
 }
-
-.segmented__option input:checked + span {
-  background: var(--surface);
-  color: var(--text-primary);
-  box-shadow:
-    0 1px 2px rgba(11, 11, 11, 0.08),
-    0 0 0 1px var(--border);
+.choice__option input:focus-visible + .chip {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
 }
-
-.segmented__option input:focus-visible + span {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
-}
-
-.segmented__option:hover input:not(:checked) + span {
-  color: var(--text-primary);
-}
-
-/* Badges and tags */
-.sentiment-badge,
-.period-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.sentiment-badge .swatch,
-.period-tag .swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.sentiment-badge--praise {
-  background: var(--praise-soft);
-  color: var(--praise-text);
-}
-.sentiment-badge--neutral {
-  background: var(--neutral-soft);
-  color: var(--neutral-text);
-}
-.sentiment-badge--criticism {
-  background: var(--criticism-soft);
-  color: var(--criticism-text);
-}
-
-.period-tag {
-  background: var(--surface-sunken);
-  color: var(--text-secondary);
-}
-
-.demo-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--demo-border);
-  background: var(--demo-bg);
-  color: var(--demo-text);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-/* Sentiment bar: thin segmented figure with 2px surface gaps */
-.sentiment-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  min-width: 6px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--surface-sunken);
-}
-
-.sentiment-bar__part {
-  display: block;
-  flex-basis: 0;
-  min-width: 2px;
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  font-size: 13px;
-  color: var(--text-secondary);
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.choice__option:hover input:not(:checked) + .chip {
+  border-color: var(--line);
 }

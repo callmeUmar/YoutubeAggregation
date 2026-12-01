@@ -38,6 +38,7 @@ class Harness:
         self.db_url = f"sqlite:///{tmp_path / 'api.db'}"
         self.api = FakeYouTubeApi()
         self.labeler = fake_labeler()
+        self.progress_interval: float | None = None  # 0 = the job writes every progress update
         self._clients: list[TestClient] = []
 
     def client(self, **settings: Any) -> TestClient:
@@ -53,6 +54,7 @@ class Harness:
             labeler=self.labeler,
             inline_jobs=True,
             keyword_min_mentions=1,
+            progress_interval=self.progress_interval,
         )
         client = TestClient(create_app(config, overrides))
         client.__enter__()
@@ -125,7 +127,7 @@ def test_full_run_produces_a_validated_result(h: Harness) -> None:
     assert started.json()["status"] == "queued" and len(started.json()["key"]) == 64
 
     job = client.get(f"/analyses/{started.json()['key']}").json()
-    assert (job["status"], job["progress"], job["step"], job["error"]) == ("done", 100, "Done", None)
+    assert (job["status"], job["step"], job["progress"]["phase"], job["error"]) == ("done", "Done", "keywords", None)
     result = job["result"]
     assert result["source"] == "youtube" and result["channel"]["handle"] == "@examplechannel"
     assert result["granularity"] == "week" and result["quotaLimited"] is False
@@ -352,3 +354,50 @@ def test_invalid_request_is_rejected_before_any_api_call(h: Harness) -> None:
     assert client.post("/analyses", json={**BODY, "channel": "https://www.youtube.com/c/Custom"}).status_code == 404
     assert h.api.calls == []
 
+
+
+# --------------------------------------------------------------------------- #
+# Step-4 additions
+# --------------------------------------------------------------------------- #
+
+
+def test_excluded_videos_get_their_own_key_and_are_not_fetched(h: Harness) -> None:
+    client = h.client()
+    everything = run(client)
+    h.api.calls.clear()
+
+    narrowed = run(client, {**BODY, "excludedVideoIds": ["vidMar2026a"]})
+
+    assert narrowed["key"] != everything["key"]
+    assert narrowed["result"]["periods"]["B"]["videoCount"] == everything["result"]["periods"]["B"]["videoCount"] - 1
+    assert all(c["videoId"] != "vidMar2026a" for c in h.api.calls_to("commentThreads"))
+    listed = comments(client, narrowed["key"], period="B", limit=100)["items"]
+    assert listed and all(item["video"]["id"] != "vidMar2026a" for item in listed)
+    same = client.post("/analyses", json={**BODY, "excludedVideoIds": ["vidMar2026a", "vidMar2026a"]})
+    assert (same.status_code, same.json()["key"]) == (200, narrowed["key"])  # order and duplicates don't matter
+
+
+def test_like_count_is_the_sum_of_comment_likes_per_period(h: Harness) -> None:
+    client = h.client()
+    job = run(client)
+    for period in ("A", "B"):
+        listed = comments(client, job["key"], period=period, limit=100)
+        assert job["result"]["periods"][period]["likeCount"] == sum(item["likeCount"] for item in listed["items"])
+    assert job["result"]["periods"]["B"]["likeCount"] > 0
+
+
+def test_a_result_saved_by_an_older_version_is_rerun(h: Harness) -> None:
+    client = h.client()
+    job = run(client)
+    with h.sessions() as s:
+        row = s.scalars(select(Analysis)).one()
+        outdated = {**row.result_json}
+        outdated["periods"] = {p: {k: v for k, v in summary.items() if k != "likeCount"} for p, summary in outdated["periods"].items()}
+        row.result_json = outdated
+        s.commit()
+
+    shown = client.get(f"/analyses/{job['key']}").json()
+    assert shown["status"] == "error" and "older version" in shown["error"]["message"]
+    again = client.post("/analyses", json=BODY)
+    assert again.status_code == 202
+    assert client.get(f"/analyses/{job['key']}").json()["status"] == "done"

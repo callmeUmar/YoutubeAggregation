@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
+from pydantic import ValidationError
 from sqlalchemy import delete
 
 from backend.api.deps import SessionDep
@@ -11,6 +12,7 @@ from backend.api.errors import ApiError, job_error_body
 from backend.api.evidence import comment_page
 from backend.api.schemas import (
     AnalysisJob,
+    AnalysisProgress,
     AnalysisRequest,
     AnalysisResult,
     ApiErrorCode,
@@ -27,6 +29,7 @@ from backend.youtube.errors import YouTubeError
 
 router = APIRouter(tags=["analyses"])
 ERRORS = {status: {"model": ErrorResponse} for status in (404, 422, 429, 500)}
+OUTDATED_MESSAGE = "This analysis was saved by an older version of the app. Run it again."
 
 
 def _services(request: Request) -> Services:
@@ -34,27 +37,56 @@ def _services(request: Request) -> Services:
     return services
 
 
+def stored_result(analysis: Analysis) -> AnalysisResult | None:
+    """The saved result, or None if it doesn't match the current contract (saved by an older version)."""
+    try:
+        return AnalysisResult.model_validate(analysis.result_json)
+    except ValidationError:
+        return None
+
+
 def job_view(analysis: Analysis) -> AnalysisJob:
-    error = None
-    if analysis.status is AnalysisStatus.error:
+    status, error, result = analysis.status, None, None
+    if status is AnalysisStatus.done:
+        result = stored_result(analysis)
+        if result is None:
+            status = AnalysisStatus.error
+            error = job_error_body(ErrorCode.internal, OUTDATED_MESSAGE)
+    elif status is AnalysisStatus.error:
         error = job_error_body(analysis.error_code or ErrorCode.internal, analysis.error_message)
-    result = None
-    if analysis.status is AnalysisStatus.done:
-        result = AnalysisResult.model_validate(analysis.result_json)
     return AnalysisJob(
         key=analysis.key,
-        status=analysis.status,
-        progress=analysis.progress,
+        status=status,
         step=analysis.step,
+        progress=progress_view(analysis),
         error=error,
         result=result,
+    )
+
+
+def progress_view(analysis: Analysis) -> AnalysisProgress | None:
+    """The row's live progress; None until the job has started a phase (queued)."""
+    if analysis.phase is None:
+        return None
+    return AnalysisProgress(
+        phase=analysis.phase,  # type: ignore[arg-type]
+        videos_done=analysis.videos_done,
+        videos_total=analysis.videos_total,
+        comments_found=analysis.comments_found,
+        comments_labeled=analysis.comments_labeled,
+        comments_to_label=analysis.comments_to_label,
+        updated_at=analysis.updated_at,
     )
 
 
 def _reusable(analysis: Analysis, now: datetime, ttl_hours: int) -> bool:
     if analysis.status in (AnalysisStatus.queued, AnalysisStatus.running):
         return True
-    return analysis.status is AnalysisStatus.done and analysis.updated_at >= now - timedelta(hours=ttl_hours)
+    return (
+        analysis.status is AnalysisStatus.done
+        and analysis.updated_at >= now - timedelta(hours=ttl_hours)
+        and stored_result(analysis) is not None
+    )
 
 
 @router.post("/analyses", status_code=202, response_model=AnalysisJob, responses=ERRORS)
@@ -67,7 +99,7 @@ def start_analysis(body: AnalysisRequest, request: Request, response: Response, 
         session.rollback()
         raise ApiError.from_youtube(exc) from exc
 
-    key = analysis_key(channel.id, body.period_a, body.period_b, body.group_by)
+    key = analysis_key(channel.id, body.period_a, body.period_b, body.group_by, body.excluded_video_ids)
     with services.start_lock:
         analysis = session.get(Analysis, key)
         if analysis is not None and _reusable(analysis, utcnow(), services.settings.analysis_ttl_hours):
@@ -81,6 +113,7 @@ def start_analysis(body: AnalysisRequest, request: Request, response: Response, 
                 period_a_to=body.period_a.end,
                 period_b_from=body.period_b.start,
                 period_b_to=body.period_b.end,
+                excluded_video_ids=body.excluded_video_ids or None,
             )
             session.add(analysis)
         else:  # failed, or older than the TTL: run again under the same key
@@ -88,6 +121,10 @@ def start_analysis(body: AnalysisRequest, request: Request, response: Response, 
         analysis.status = AnalysisStatus.queued
         analysis.progress = 0
         analysis.step = "Queued"
+        analysis.phase = None
+        analysis.comments_found = None
+        analysis.videos_done = analysis.videos_total = None
+        analysis.comments_labeled = analysis.comments_to_label = None
         analysis.error_code = None
         analysis.error_message = None
         analysis.result_json = None
