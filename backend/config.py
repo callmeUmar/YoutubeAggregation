@@ -1,8 +1,9 @@
 """Application settings, loaded from environment variables and `.env`."""
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +32,14 @@ class Settings(BaseSettings):
 
     # Sentiment model batch size (CPU). The model and keyword rules are fixed in backend/analysis/.
     sentiment_batch_size: int = Field(default=32, ge=1)
+
+    # Level for the backend's own server logs (case-insensitive). INFO shows one line per YouTube API call.
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
 
 
 @lru_cache
