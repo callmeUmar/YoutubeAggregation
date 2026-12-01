@@ -91,7 +91,8 @@ export function StepFlow({ service, today, demoChannels = [], onAnalyze, onReope
       () => {
         const section = steps.current[step];
         const target = section?.querySelector<HTMLElement>('input') ?? section?.querySelector<HTMLElement>('h2');
-        target?.focus({ preventScroll: true });
+        // Not into a collapsed (inert) step: browsers refuse that anyway, and the flow has moved on.
+        if (target && !target.closest('[inert]')) target.focus({ preventScroll: true });
       },
       prefersReducedMotion() ? 0 : FOCUS_DELAY_MS,
     );
@@ -142,6 +143,8 @@ export function StepFlow({ service, today, demoChannels = [], onAnalyze, onReope
       if (!done[step + 1]) focusStepSoon(step + 1);
       return;
     }
+    // The analysis starts and the results take focus: a step focus still pending must not pull it back.
+    window.clearTimeout(focusTimer.current);
     if (parsed.ok) {
       onAnalyze({
         channel: parsed.channel.value,
